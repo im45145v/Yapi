@@ -67,13 +67,15 @@ struct ChipView: View {
     let icon: String
     var color: Color = DesignTokens.Colors.accent
     var onRemove: (() -> Void)? = nil
+    /// Smaller pill for the compact capture bar.
+    var compact: Bool = false
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: compact ? 3 : 5) {
             Image(systemName: icon)
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: compact ? 8 : 10, weight: .semibold))
             Text(text)
-                .font(DesignTokens.Typography.captionBold)
+                .font(compact ? .system(size: 10.5, weight: .medium, design: .rounded) : DesignTokens.Typography.captionBold)
                 .lineLimit(1)
             if let onRemove {
                 Button(action: onRemove) {
@@ -84,8 +86,8 @@ struct ChipView: View {
                 .accessibilityLabel(Copy.chipRemove)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
+        .padding(.horizontal, compact ? 7 : 10)
+        .padding(.vertical, compact ? 2.5 : 5)
         .background(color.opacity(0.16), in: Capsule())
         .foregroundStyle(color)
     }

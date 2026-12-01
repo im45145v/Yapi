@@ -18,8 +18,12 @@ final class TaskItem {
     var scheduledDate: Date?
     /// The exact start time, when a time was said or picked.
     var scheduledTime: Date?
-    /// Expected length in seconds, buffer included.
+    /// Expected length in seconds, buffer included. When nobody said a length
+    /// this is a quiet default used only for layout and "now" detection.
     var duration: TimeInterval = 1800
+    /// True only when the user actually said a length ("for 20 min"). The UI
+    /// shows the duration only then, so a default is never presented as a fact.
+    var durationWasStated: Bool = false
 
     var completed: Bool = false
     var completedAt: Date?

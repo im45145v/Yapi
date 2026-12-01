@@ -2,19 +2,34 @@ import Foundation
 import Speech
 import AVFoundation
 
-/// Microphone → (optional) on-device transcription and (optional) audio file.
+/// Whether hands-free voice capture can run right now.
+enum VoiceAccess: Equatable {
+    case ready
+    /// Microphone or Speech Recognition was declined in System Settings.
+    case denied
+    /// The recognizer for this language can't run on this Mac. Yapi never
+    /// falls back to server dictation, so voice is off in that case.
+    case noOnDevice
+}
+
+/// Microphone → on-device transcription and (optional) audio file.
 ///
+/// - On-device only: a recognition request is created only when
+///   `supportsOnDeviceRecognition` is true, and it sets
+///   `requiresOnDeviceRecognition = true`. Audio never goes to a server.
 /// - macOS has no AVAudioSession (that's iOS); AVAudioEngine is used directly.
-/// - Prefers on-device recognition whenever the recognizer supports it.
-/// - Recording still works if speech recognition is denied: you just get audio.
+/// - Recording still works without speech permission: you just get audio.
 final class SpeechService: NSObject, ObservableObject {
     @Published private(set) var isRecording = false
     @Published private(set) var transcribedText = ""
-    /// Speech recognition permitted and the recognizer is up.
+    /// Speech permitted, recognizer up, and it runs on this Mac.
     @Published private(set) var isAvailable = false
     @Published private(set) var isOnDevice = false
     /// 0...1, a calm level meter for the UI.
     @Published private(set) var level: Float = 0
+    /// Last time the transcript changed. Nil until the first word is heard.
+    /// Used for "stop after a short silence".
+    @Published private(set) var lastHeardAt: Date?
 
     private var audioEngine: AVAudioEngine?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
@@ -36,8 +51,8 @@ final class SpeechService: NSObject, ObservableObject {
         let authorized = SFSpeechRecognizer.authorizationStatus() == .authorized
         let ready = speechRecognizer?.isAvailable ?? false
         let onDevice = speechRecognizer?.supportsOnDeviceRecognition ?? false
-        DispatchQueue.main.async {
-            self.isAvailable = authorized && ready
+        onMain {
+            self.isAvailable = authorized && ready && onDevice
             self.isOnDevice = onDevice
         }
     }
@@ -45,12 +60,23 @@ final class SpeechService: NSObject, ObservableObject {
     /// Asks for speech + microphone access (macOS shows its own prompts once).
     @discardableResult
     func requestAccess() async -> Bool {
-        let speechStatus: SFSpeechRecognizerAuthorizationStatus = await withCheckedContinuation { cont in
-            SFSpeechRecognizer.requestAuthorization { cont.resume(returning: $0) }
+        await ensureAccess() == .ready
+    }
+
+    /// Prompts only if the person hasn't decided yet, then says whether
+    /// hands-free listening can start.
+    func ensureAccess() async -> VoiceAccess {
+        var speechStatus = SFSpeechRecognizer.authorizationStatus()
+        if speechStatus == .notDetermined {
+            speechStatus = await withCheckedContinuation { cont in
+                SFSpeechRecognizer.requestAuthorization { cont.resume(returning: $0) }
+            }
         }
         let mic = await Self.requestMicrophone()
         refreshAvailability()
-        return mic && speechStatus == .authorized
+        guard speechStatus == .authorized, mic else { return .denied }
+        guard let recognizer = speechRecognizer, recognizer.supportsOnDeviceRecognition else { return .noOnDevice }
+        return .ready
     }
 
     static func requestMicrophone() async -> Bool {
@@ -104,37 +130,47 @@ final class SpeechService: NSObject, ObservableObject {
         audioEngine = engine
         recordingStartedAt = Date()
 
+        // Set synchronously when we're on main, so callers can rely on it at once.
+        onMain {
+            self.transcribedText = ""
+            self.lastHeardAt = nil
+            self.isRecording = true
+        }
+
         if let request, let recognizer = speechRecognizer {
             recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
                 guard let self else { return }
                 if let result {
                     let text = result.bestTranscription.formattedString
-                    DispatchQueue.main.async { self.transcribedText = text }
+                    self.onMain {
+                        if text != self.transcribedText {
+                            self.transcribedText = text
+                            self.lastHeardAt = Date()
+                        }
+                    }
                 }
                 if error != nil || result?.isFinal == true {
                     self.recognitionTask = nil
                 }
             }
         }
-
-        DispatchQueue.main.async {
-            self.transcribedText = ""
-            self.isRecording = true
-        }
     }
 
-    /// Nil when speech recognition isn't allowed: then we just record audio.
+    /// Nil when speech isn't allowed or can't run on this Mac: then we only
+    /// record audio (journal) or the capture panel falls back to typing.
     private func makeRecognitionRequest() -> SFSpeechAudioBufferRecognitionRequest? {
         guard SFSpeechRecognizer.authorizationStatus() == .authorized,
-              let recognizer = speechRecognizer, recognizer.isAvailable else { return nil }
+              let recognizer = speechRecognizer, recognizer.isAvailable,
+              recognizer.supportsOnDeviceRecognition else { return nil }
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
-        request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
+        request.requiresOnDeviceRecognition = true
         request.addsPunctuation = true
         return request
     }
 
     /// Stops listening and closes the audio file. Returns the recorded length.
+    /// The recognizer may still deliver its final words shortly after.
     @discardableResult
     func stopRecording() -> TimeInterval {
         let length = recordingStartedAt.map { Date().timeIntervalSince($0) } ?? 0
@@ -147,14 +183,14 @@ final class SpeechService: NSObject, ObservableObject {
         recognitionRequest = nil
         audioFile = nil // closes and finalises the file
         recordingStartedAt = nil
-        DispatchQueue.main.async {
+        onMain {
             self.isRecording = false
             self.level = 0
         }
         return length
     }
 
-    /// Cancels transcription too (used when a panel closes mid-sentence).
+    /// Stops and throws away any pending transcription.
     func cancel() {
         recognitionTask?.cancel()
         recognitionTask = nil
@@ -170,6 +206,10 @@ final class SpeechService: NSObject, ObservableObject {
         let rms = (sum / Float(count)).squareRoot()
         let normalized = min(1, rms * 12)
         DispatchQueue.main.async { self.level = self.level * 0.6 + normalized * 0.4 }
+    }
+
+    private func onMain(_ work: @escaping () -> Void) {
+        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
     }
 }
 

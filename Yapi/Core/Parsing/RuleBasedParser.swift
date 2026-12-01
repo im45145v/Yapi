@@ -44,7 +44,7 @@ final class RuleBasedParser: TaskParser {
         let folder = TextRules.classifyFolder(trimmed, folders: folders)
 
         // 4. People
-        let people = TextRules.uniqueNames(taggedNames(in: trimmed) + TextRules.heuristicNames(in: trimmed))
+        let people = TextRules.uniqueNames(taggedNames(in: trimmed) + TextRules.heuristicNames(in: trimmed), input: trimmed)
 
         let title = TextRules.cleanTitle(trimmed, removing: removable)
 

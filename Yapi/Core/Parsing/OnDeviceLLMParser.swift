@@ -115,14 +115,13 @@ final class OnDeviceLLMParser: TaskParser {
     static let instructions = """
     You turn one quick, messy note into a task for Yapi, a calm planner for someone with ADHD.
     Rules:
-    - title: a short action that starts with a verb, in the user's own words. Remove date, time and duration words. Never add facts.
+    - title: copy the user's own words. Keep the first verb and every name exactly as written (for example "Email Ashish Malla", "Ask why Prem is not responding"). Only remove filler like "remind me to" and date, time and duration words. Never summarise, never replace the ask with a generic phrase, never add facts.
     - folder: university for classes, IIM Ranchi, BIPA, DIPL, marketing, analytics, assignments, exams.
       work for jobs, interviews, resumes, engineering, code, pull requests, MBA projects.
       friends for hackathons, community events, meetups, hanging out.
       relationships for family, mom, sister, partner.
       inbox when unsure.
-    - people: only names of people written in the note, exactly as written. Empty if none. Never guess.
-    - estimatedMinutes: a realistic time for the task, small tasks 10 to 20, calls 15, classes 60.
+    - people: only names of people written in the note, exactly as written. Never include verbs like email, ask, call or text in a name. Empty if none. Never guess.
     - dayOffset: 0 for today, 1 for tomorrow, and so on. -1 when no day is mentioned.
     - hour and minute: 24 hour clock time if a time or part of day is mentioned (morning 9, afternoon 15, evening 18, tonight 20). hour -1 when no time is mentioned.
     """
@@ -143,7 +142,6 @@ final class OnDeviceLLMParser: TaskParser {
                 title: d.title,
                 folderKey: d.folder.rawValue,
                 people: d.people,
-                estimatedMinutes: d.estimatedMinutes,
                 dayOffset: d.dayOffset,
                 hour: d.hour,
                 minute: d.minute
@@ -184,17 +182,14 @@ final class OnDeviceLLMParser: TaskParser {
 @available(macOS 26.0, *)
 @Generable
 struct YapiTaskDraft {
-    @Guide(description: "Short action-first task title without date, time or duration words")
+    @Guide(description: "The user's own words with the first verb and names kept, minus date, time and duration words")
     var title: String
 
     @Guide(description: "Area of life this task belongs to")
     var folder: YapiFolderChoice
 
-    @Guide(description: "Names of people written in the note, exactly as written. Empty if none.")
+    @Guide(description: "Names of people written in the note, exactly as written, without verbs. Empty if none.")
     var people: [String]
-
-    @Guide(description: "Realistic minutes the task takes", .range(5...480))
-    var estimatedMinutes: Int
 
     @Guide(description: "Days from today: 0 today, 1 tomorrow, -1 if no day mentioned", .range(-1...60))
     var dayOffset: Int

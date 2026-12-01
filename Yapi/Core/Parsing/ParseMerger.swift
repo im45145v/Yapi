@@ -7,7 +7,6 @@ struct ModelDraft: Equatable, Sendable {
     /// One of: university, work, friends, relationships, inbox
     var folderKey: String
     var people: [String]
-    var estimatedMinutes: Int
     /// -1 = no day mentioned
     var dayOffset: Int
     /// -1 = no time mentioned
@@ -18,17 +17,19 @@ struct ModelDraft: Equatable, Sendable {
 /// Combines the deterministic rule parse with the model's draft.
 ///
 /// Rules win where rules are reliable (explicit dates/times, stated durations).
-/// The model wins where it is better (clean titles, folder, people, realistic
-/// durations), and is never allowed to invent a time or a person the user
+/// The model helps with folder and spotting names, may lightly tidy a title,
+/// and is never allowed to invent a time, a duration or a person the user
 /// didn't mention.
 enum ParseMerger {
     static func merge(rules: ParsedTaskData, draft: ModelDraft, input: String, now: Date = Date()) -> ParsedTaskData {
         var out = rules
         out.source = .onDevice
 
-        // Title: prefer the model's cleaner version, if it's sane.
+        // Title: the rules title is the user's own words. The model may only
+        // tidy it (same verb, same people, mostly the same words). It may not
+        // swap "Email Ashish Malla" for "Respond to email".
         let title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'")))
-        if !title.isEmpty, title.count <= 140 {
+        if TextRules.acceptsModelTitle(title, rulesTitle: rules.title, people: rules.people) {
             out.title = title.prefix(1).uppercased() + title.dropFirst()
         }
 
@@ -39,18 +40,12 @@ enum ParseMerger {
             out.inferredFolder = nil // unsure → Inbox
         }
 
-        // People: only names that really appear in what the user wrote.
-        let lowered = input.lowercased()
-        let grounded = draft.people.filter { name in
-            let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            return n.count >= 2 && lowered.contains(n.lowercased())
-        }
-        out.people = TextRules.uniqueNames(rules.people + grounded)
+        // People: only names that really appear in what the user wrote, in the
+        // user's spelling, verbs stripped, one person never split into two.
+        out.people = TextRules.uniqueNames(rules.people + draft.people, input: input)
 
-        // Duration: a stated duration always wins; otherwise the model's estimate (+ buffer).
-        if !rules.durationWasStated, (5...480).contains(draft.estimatedMinutes) {
-            out.duration = TextRules.withBuffer(TimeInterval(draft.estimatedMinutes * 60))
-        }
+        // Duration: never from the model. A stated duration (rules) is kept;
+        // otherwise it stays the quiet default and is not shown as a fact.
 
         // Day/time: rules (NSDataDetector) win. The model only fills a gap, and
         // only if the user actually used time words.

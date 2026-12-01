@@ -11,6 +11,7 @@ struct SettingsView: View {
 
     @AppStorage(ParserService.onDeviceEnabledKey) private var onDeviceEnabled = true
     @AppStorage(CompanionService.enabledKey) private var showPet = true
+    @AppStorage(AppDelegate.listenOnHotkeyKey) private var listenOnHotkey = true
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var showingDeleteAlert = false
     @State private var exportURL: URL?
@@ -22,6 +23,10 @@ struct SettingsView: View {
                 Toggle(Copy.settingsLaunchAtLogin, isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, newValue in setLaunchAtLogin(newValue) }
                 LabeledContent(Copy.settingsHotkey, value: Copy.hotkeyDisplay)
+                Toggle(Copy.captureListenSetting, isOn: $listenOnHotkey)
+                Text(Copy.captureListenSettingHelp)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
                 Toggle(Copy.settingsPet, isOn: $showPet)
             }
 

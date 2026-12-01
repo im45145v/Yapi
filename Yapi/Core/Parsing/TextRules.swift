@@ -160,8 +160,17 @@ enum TextRules {
         "november", "december", "class", "team", "everyone", "yapi", "iim", "bipa", "dipl", "pr", "mba"
     ]
 
+    /// Words that start an ask ("Email Ashish") and must never become part of a
+    /// name. NLTagger sometimes tags "Email Ashish Mala" as one person.
+    static let leadingVerbs: Set<String> = [
+        "email", "mail", "e-mail", "ask", "call", "text", "message", "msg", "ping", "tell",
+        "meet", "remind", "dm", "whatsapp", "phone", "ring", "invite", "thank", "wish",
+        "visit", "reply", "send", "contact", "follow", "see", "pay", "congratulate", "check"
+    ]
+
+    // Verb is case-insensitive ("Email" / "email"); the name must be capitalised.
     private static let verbBeforeName = regex(
-        #"\b(?:with|call|text|email|mail|message|meet|ping|ask|tell|remind|thank|wish|visit|pick up|drop|send|reply to|dm)\s+([A-Z][\p{L}'’-]+(?:\s+[A-Z][\p{L}'’-]+)?)"#,
+        #"\b(?i:with|call|text|email|mail|message|meet|ping|ask|tell|remind|thank|wish|visit|pick up|drop|send|reply to|dm|whatsapp)\s+([A-Z][\p{L}'’-]+(?:\s+[A-Z][\p{L}'’-]+)?)"#,
         caseInsensitive: false
     )
     private static let possessiveName = regex(#"\b([A-Z][\p{L}-]+)['’]s\b"#, caseInsensitive: false)
@@ -173,22 +182,111 @@ enum TextRules {
             re?.enumerateMatches(in: text, range: NSRange(text.startIndex..., in: text)) { m, _, _ in
                 guard let m, let name = substring(text, m.range(at: 1)) else { return }
                 let cleaned = name.replacingOccurrences(of: #"['’]s$"#, with: "", options: .regularExpression)
-                let first = cleaned.split(separator: " ").first.map(String.init) ?? cleaned
-                if !notNames.contains(first.lowercased()) { found.append(cleaned) }
+                if let name = cleanName(cleaned) { found.append(name) }
             }
         }
         return found
     }
 
-    /// Case-insensitive de-dupe that keeps first spelling and order.
-    static func uniqueNames(_ names: [String]) -> [String] {
-        var seen = Set<String>()
-        var out: [String] = []
+    /// Strips leading verbs ("Email Ashish Mala" → "Ashish Mala") and rejects
+    /// words that aren't names. Nil when nothing name-like is left.
+    static func cleanName(_ raw: String) -> String? {
+        let trimSet = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
+        var words = raw.trimmingCharacters(in: trimSet)
+            .split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" })
+            .map { String($0).trimmingCharacters(in: trimSet) }
+            .filter { !$0.isEmpty }
+        while let first = words.first, leadingVerbs.contains(first.lowercased()) {
+            words.removeFirst()
+        }
+        while let last = words.last, leadingVerbs.contains(last.lowercased()) || notNames.contains(last.lowercased()) {
+            words.removeLast()
+        }
+        guard let first = words.first, !notNames.contains(first.lowercased()) else { return nil }
+        let name = words.joined(separator: " ")
+        return name.count >= 2 ? name : nil
+    }
+
+    /// The spelling the user actually wrote (case-insensitive match), so a
+    /// model's "Ashish Mala" never replaces a typed "Ashish Malla". Nil if the
+    /// name isn't in the input at all.
+    static func spellingInInput(_ name: String, input: String) -> String? {
+        guard let range = input.range(of: name, options: [.caseInsensitive, .diacriticInsensitive]) else { return nil }
+        // Must be whole words: "Al" inside "Alright" doesn't count.
+        let before = range.lowerBound == input.startIndex ? nil : input[input.index(before: range.lowerBound)]
+        let after = range.upperBound == input.endIndex ? nil : input[range.upperBound]
+        if let before, before.isLetter { return nil }
+        if let after, after.isLetter { return nil }
+        return String(input[range])
+    }
+
+    /// Cleans, de-dupes and folds names into one list.
+    /// - Leading verbs are removed.
+    /// - With `input`, every name must appear in it and takes its spelling.
+    /// - A name contained in a longer one ("Ashish" in "Ashish Malla") folds
+    ///   into the longer one, so one person never becomes two.
+    static func uniqueNames(_ names: [String], input: String? = nil) -> [String] {
+        var cleaned: [String] = []
         for raw in names {
-            let name = raw.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
-            guard name.count >= 2, !notNames.contains(name.lowercased()) else { continue }
-            if seen.insert(name.lowercased()).inserted { out.append(name) }
+            guard var name = cleanName(raw) else { continue }
+            if let input {
+                guard let spelled = spellingInInput(name, input: input) else { continue }
+                // Keep the user's letters; only lift an all-lowercase typed name.
+                name = spelled == spelled.lowercased() ? spelled.capitalized : spelled
+            }
+            cleaned.append(name)
+        }
+        var out: [String] = []
+        for name in cleaned {
+            let lower = name.lowercased()
+            if out.contains(where: { $0.lowercased() == lower }) { continue }
+            // Folded into an existing longer name?
+            if out.contains(where: { containsWords($0, lower) }) { continue }
+            // Replaces shorter names already kept.
+            out.removeAll { containsWords(name, $0.lowercased()) }
+            out.append(name)
         }
         return out
+    }
+
+    /// True when `inner` is a whole-word part of `outer` (and shorter).
+    private static func containsWords(_ outer: String, _ inner: String) -> Bool {
+        let o = outer.lowercased().split(separator: " ").map(String.init)
+        let i = inner.lowercased().split(separator: " ").map(String.init)
+        guard !i.isEmpty, i.count < o.count else { return false }
+        for start in 0...(o.count - i.count) where Array(o[start..<(start + i.count)]) == i {
+            return true
+        }
+        return false
+    }
+
+    // MARK: - Titles
+
+    /// Lowercased words of 3+ letters, used to check a model title is grounded.
+    static func contentWords(_ text: String) -> [String] {
+        text.lowercased()
+            .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+            .map(String.init)
+            .filter { $0.count >= 3 }
+    }
+
+    /// The model may tidy a title, never replace the ask. Accept its title only
+    /// when it keeps the same first word (the verb: "Email", "Ask"), keeps every
+    /// person the rules found, and mostly uses the user's own words.
+    static func acceptsModelTitle(_ modelTitle: String, rulesTitle: String, people: [String]) -> Bool {
+        let m = modelTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !m.isEmpty, m.count <= 140 else { return false }
+        guard let rFirst = rulesTitle.split(separator: " ").first?.lowercased(),
+              let mFirst = m.split(separator: " ").first?.lowercased(),
+              rFirst == mFirst else { return false }
+        let mLower = m.lowercased()
+        for person in people where !mLower.contains(person.lowercased()) {
+            return false
+        }
+        let mWords = contentWords(m)
+        guard !mWords.isEmpty else { return false }
+        let rWords = Set(contentWords(rulesTitle))
+        let grounded = mWords.filter { rWords.contains($0) }.count
+        return Double(grounded) / Double(mWords.count) >= 0.75
     }
 }

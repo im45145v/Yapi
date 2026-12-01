@@ -45,7 +45,8 @@ final class ParserService: ObservableObject {
     }
 
     /// Best available parse. Falls back to rules on any problem; never throws.
-    func refine(_ input: String, base: ParsedTaskData? = nil) async -> ParsedTaskData {
+    /// `timeout` caps the wait (hands-free capture uses a short one).
+    func refine(_ input: String, base: ParsedTaskData? = nil, timeout: TimeInterval = 8) async -> ParsedTaskData {
         let rulesResult = base ?? rules.parseNow(input)
         refreshStatus()
         guard status.isAvailable else {
@@ -54,6 +55,7 @@ final class ParserService: ObservableObject {
         }
         isRefining = true
         defer { isRefining = false }
+        onDevice.timeout = timeout
         do {
             let refined = try await onDevice.refine(input, rules: rulesResult)
             lastSource = .onDevice

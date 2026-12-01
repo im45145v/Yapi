@@ -26,7 +26,11 @@ struct DayTimelineView: View {
             .sorted { ($0.scheduledTime ?? now) < ($1.scheduledTime ?? now) }
         let earlier = timedToday.filter { ($0.endTime ?? now) <= now }
         let later = timedToday.filter { ($0.endTime ?? now) > now }
-        let anyTimeToday = openTasks.filter { $0.scheduledTime == nil && $0.isOn(day: now) }
+        // Untimed tasks are never invisible: today's plus anything captured
+        // today without a day sit in "Any time today".
+        let capturedToday: (TaskItem) -> Bool = { Calendar.current.isDate($0.createdAt, inSameDayAs: now) }
+        let anyTimeToday = openTasks.filter { $0.scheduledTime == nil && ($0.isOn(day: now) || ($0.day == nil && capturedToday($0))) }
+            .sorted { $0.createdAt > $1.createdAt }
         let slipped = openTasks.filter { task in
             guard let day = task.day else { return false }
             return day < Calendar.current.startOfDay(for: now)
@@ -35,7 +39,7 @@ struct DayTimelineView: View {
             guard let day = task.day else { return false }
             return day > Calendar.current.startOfDay(for: now)
         }
-        let someday = openTasks.filter { $0.day == nil }
+        let someday = openTasks.filter { $0.day == nil && !capturedToday($0) }
         let doneToday = doneTasks.filter { task in
             guard let at = task.completedAt else { return false }
             return Calendar.current.isDate(at, inSameDayAs: now)
@@ -189,9 +193,11 @@ struct TimelineTaskRow: View {
                     Text(Format.time(start))
                         .font(DesignTokens.Typography.captionBold)
                         .foregroundStyle(isPast ? DesignTokens.Colors.textTertiary : DesignTokens.Colors.textSecondary)
-                    Text(Format.minutes(task.duration))
-                        .font(DesignTokens.Typography.caption)
-                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    if task.durationWasStated {
+                        Text(Format.minutes(task.duration))
+                            .font(DesignTokens.Typography.caption)
+                            .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    }
                 }
             }
             .frame(width: 58, alignment: .trailing)
@@ -199,7 +205,7 @@ struct TimelineTaskRow: View {
             // Block height grows gently with duration: time you can see.
             RoundedRectangle(cornerRadius: 2)
                 .fill(DesignTokens.Colors.folder(task.inferredFolder).opacity(isPast ? 0.35 : 0.9))
-                .frame(width: 4, height: max(36, min(140, CGFloat(task.duration / 60) * 1.4)))
+                .frame(width: 4, height: task.durationWasStated ? max(36, min(140, CGFloat(task.duration / 60) * 1.4)) : 36)
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(task.title)

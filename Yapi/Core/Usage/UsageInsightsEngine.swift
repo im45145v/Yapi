@@ -105,7 +105,7 @@ enum UsageInsightsEngine {
         }
         let topApps = perApp
             .map { AppShare(appName: $0.value.name, bundleID: $0.key, duration: $0.value.time, share: total > 0 ? $0.value.time / total : 0) }
-            .sorted { $0.duration > $1.duration }
+            .sorted { $0.duration != $1.duration ? $0.duration > $1.duration : $0.appName < $1.appName }
             .prefix(5)
 
         let longest = merged.max { $0.duration < $1.duration }

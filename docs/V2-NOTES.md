@@ -83,3 +83,99 @@ Every Swift file passes `swiftc -parse` (syntax only).
 - SwiftData relationship macros with inverses (`\Person.tasks`, `\FocusSession.task`).
 - Swift 6 language mode is **not** enabled (`SWIFT_VERSION = 5.0`); concurrency
   warnings are expected, not errors.
+
+## Runtime check, 1 Dec 2026 (MacBook Air, macOS 27.0.1, Xcode 27.2)
+
+The Debug build launched, created a status item scene, registered Foundation
+Models availability, and seeded the five folders. First-run issues found:
+
+- `openMainWindow()` only ordered front a window that already existed, so
+  reopen did nothing. It now posts `yapi.openMain`, and `MenuBarLabel` (always
+  in the hierarchy) calls `openWindow(id: "main")`.
+- Menu bar label is icon-only (`circle.hexagongrid`). The Label + `@Query`
+  version was not visible in the menu bar.
+- `yapi://capture` and `yapi://open` URL scheme, so capture and the main
+  window can be opened without Accessibility.
+- `RegisterEventHotKey` status is logged. Automatic termination is disabled
+  while the app runs.
+- Local Debug builds must keep ad-hoc signing **with** the entitlements
+  (`CODE_SIGN_IDENTITY=-`). `CODE_SIGNING_ALLOWED=NO` dropped the sandbox;
+  the store then landed in `~/Library/Application Support/default.store`.
+  With entitlements it is in the app container.
+
+## Compact + hands-free pass (1 Dec 2026, late)
+
+Ashish: "its occupying too much space … i would like compact … also want it to
+make hands free if possible". Written on the Linux box, **not yet built or run
+on the Mac**. Every Swift file passes `swiftc -parse`; `LogicChecks/run.sh`
+passes (now includes his two runtime examples).
+
+### Compact
+- Capture is now a borderless bar, **420 pt wide, ~48 pt tall** (one line).
+  It grows by ~22 pt only when there is a chip row (typing) or a confirmation
+  row (after saving), plus one caption line if voice is off. Was a 560 × 260
+  card. The panel follows the SwiftUI size (preference key → `fit(contentSize:)`)
+  and keeps its top edge still.
+- The main window never opens by itself: `applicationShouldHandleReopen`
+  returns `false`; `yapi://capture|listen|type` only show the bar; unknown
+  `yapi://` hosts do nothing; a main window SwiftUI creates/restores at launch
+  is closed unless something explicitly asked for it. It opens only from the
+  menu bar window's Today/Focus/Journal/Patterns buttons or `yapi://open`
+  (`today`, `focus`, `journal`, `patterns`).
+- Menu bar stays icon-only. Its window is now ~260 pt wide: date + pet, Now/Next
+  as one line each (thin progress bar for Now), "Speak a task" / "Type a task",
+  a row of four small section buttons, gear + power icons.
+
+### Hands-free
+- ⌘⇧Space opens the bar already listening (on-device `SFSpeechRecognizer`,
+  `requiresOnDeviceRecognition = true`; if this Mac can't do on-device
+  recognition, voice is treated as off, never server dictation).
+- Stops on its own ~1.4 s after the last new word (30 s cap). If nothing is
+  heard for 7 s it switches to typing with one calm line.
+- Then: rule parse at once, on-device model capped at 3.5 s, save. No click.
+- Confirmation row: ✓ title, folder, time only if one was said, length only if
+  one was said, up to two people. Small icon buttons: Say again (re-listens,
+  replaces the task), Edit (typed field prefilled, replaces), Undo (deletes).
+  Fades after 4 s; stays while the pointer is over it.
+- Esc, or ⌘⇧Space again, cancels at any point before saving (closing the panel
+  drops its view, which stops the mic). After saving, Esc just closes.
+- Typing any key while listening hands over to the typed field. Clicking the
+  waveform does the same; the mic icon in typing mode starts listening.
+- Speech/mic not allowed → typed bar with "Voice is off in System Settings, so
+  type it here." First use shows the macOS prompts.
+- Settings → General → "Hotkey starts listening" (on by default) to go back to
+  typed-first. No wake word: hotkey-to-listen is the hands-free path.
+- Saving a task never sends a message or email.
+
+### Parser
+- No person from a leading verb: names are stripped of Email/Ask/Call/Text/
+  Message/… (`TextRules.cleanName`), and NLTagger's "Email Ashish Mala" becomes
+  "Ashish Mala". The verb heuristic now matches "Email Ashish" as well as
+  "email Ashish".
+- Names take the spelling in the input (`spellingInInput`, whole words only).
+  A model "Ashish Mala" is dropped when the input says "Ashish Malla".
+  "Ashish" inside "Ashish Malla" folds into one person.
+- No invented duration: the model no longer has an `estimatedMinutes` field.
+  A length is kept only when said ("for 20 min"); otherwise the task keeps a
+  quiet 30 min for layout, `TaskItem.durationWasStated = false`, and no UI
+  shows that length (capture chips, confirmation, timeline).
+- Title keeps the ask: the model title is accepted only if it starts with the
+  same word as the rules title, keeps every name, and ≥75% of its words are
+  the user's. "Respond to email" and "Find out why Prem…" are rejected; the
+  saved titles become "Email Ashish Malla saying that he is a good boy" and
+  "Ask why Prem is not responding to me".
+- Rules still win on explicit dates and stated durations; the model still
+  can't add a time without time words.
+- Today: "Any time today" now also holds undated tasks captured today (newest
+  first), so a fresh untimed capture is never invisible. Older undated tasks
+  stay under "Whenever".
+
+### Not verified at runtime
+- Panel resize via the size preference, top edge staying put, borderless panel
+  taking key focus for typing (`canBecomeKey` is overridden).
+- Silence timing feel (1.4 s) and whether the final recognizer words arrive
+  within the 350 ms grace after stopping.
+- `dismiss()` closing the MenuBarExtra window before the bar appears.
+- Closing a launch-restored main window (0.2 s / 0.8 s checks).
+- New SwiftData attribute `durationWasStated` (has a default, so lightweight
+  migration is expected).

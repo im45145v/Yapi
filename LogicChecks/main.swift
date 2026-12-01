@@ -31,19 +31,40 @@ check(TextRules.defaultDuration(for: "call dad") == 900, "default call 15m")
 
 // ParseMerger
 let now = ISO8601DateFormatter().date(from: "2026-12-01T15:00:00Z")!
-var rules = ParsedTaskData(title: "Remind me call riya", duration: 1800, inferredFolder: nil, people: [])
-let draft = ModelDraft(title: "call Riya", folderKey: "friends", people: ["Riya", "Elon"], estimatedMinutes: 15, dayOffset: 1, hour: 18, minute: 0)
+var rules = ParsedTaskData(title: "Call riya", duration: 1800, inferredFolder: nil, people: [])
+let draft = ModelDraft(title: "call Riya", folderKey: "friends", people: ["Riya", "Elon"], dayOffset: 1, hour: 18, minute: 0)
 let m = ParseMerger.merge(rules: rules, draft: draft, input: "remind me call riya tomorrow evening", now: now)
 check(m.title == "Call Riya", "merge title")
 check(m.inferredFolder == "Friends", "merge folder")
 check(m.people == ["Riya"], "hallucinated person dropped: \(m.people)")
-check(m.duration == 900 + 300, "merge duration with buffer")
+check(m.duration == 1800 && !m.durationWasStated, "model never sets a duration")
 check(m.scheduledTime != nil, "model fills time when user said tomorrow evening")
 check(m.source == .onDevice, "source")
 let noTime = ParseMerger.merge(rules: rules, draft: draft, input: "call riya", now: now)
 check(noTime.scheduledDate == nil && noTime.scheduledTime == nil, "model can't invent a time")
 rules.durationWasStated = true; rules.duration = 7200
 check(ParseMerger.merge(rules: rules, draft: draft, input: "x", now: now).duration == 7200, "stated duration wins")
+
+// Ashish's runtime cases (1 Dec 2026)
+let in1 = "Email Ashish Malla saying that he is a good boy"
+let r1 = ParsedTaskData(title: in1, duration: 1800, inferredFolder: nil, people: TextRules.uniqueNames(["Email Ashish Malla"] + TextRules.heuristicNames(in: in1), input: in1))
+check(r1.people == ["Ashish Malla"], "no verb in name, one person: \(r1.people)")
+let m1 = ParseMerger.merge(rules: r1, draft: ModelDraft(title: "Respond to email", folderKey: "inbox", people: ["Email Ashish Mala", "Ashish Mala"], dayOffset: -1, hour: -1, minute: 0), input: in1, now: now)
+check(m1.title == in1, "vague model title rejected: \(m1.title)")
+check(m1.people == ["Ashish Malla"], "model misspelling not added, typed spelling kept: \(m1.people)")
+check(!m1.durationWasStated && m1.scheduledTime == nil, "no invented duration/time")
+let in1b = "Email Ashish Mala saying that he is a good boy"
+check(TextRules.uniqueNames(["Email Ashish Mala", "Ashish Mala", "Ashish"], input: in1b) == ["Ashish Mala"], "heard spelling kept, not split")
+let in2 = "Ask why Prem is not responding to me"
+let r2 = ParsedTaskData(title: in2, duration: 1800, inferredFolder: nil, people: TextRules.uniqueNames(["Prem"], input: in2)) // NLTagger finds Prem on macOS
+let m2 = ParseMerger.merge(rules: r2, draft: ModelDraft(title: "Find out why Prem is not responding", folderKey: "friends", people: ["Prem"], dayOffset: -1, hour: -1, minute: 0), input: in2, now: now)
+check(m2.title == in2, "ask kept: \(m2.title)")
+check(m2.people == ["Prem"], "Prem kept")
+check(TextRules.acceptsModelTitle("Call Riya", rulesTitle: "Call riya", people: []), "tidy title accepted")
+check(!TextRules.acceptsModelTitle("Call Riya about stuff", rulesTitle: "Call riya", people: []), "padded title rejected")
+check(TextRules.cleanName("Email") == nil, "bare verb is not a name")
+check(TextRules.heuristicNames(in: "Email Ashish about it") == ["Ashish"], "capital verb heuristic: \(TextRules.heuristicNames(in: "Email Ashish about it"))")
+check(TextRules.spellingInInput("al", input: "alright then") == nil, "whole-word match only")
 
 // Format
 check(Format.minutes(3900) == "1h 5m", "format 1h 5m")
@@ -58,9 +79,9 @@ var segs: [UsageSegment] = []
 for i in 0..<12 { segs.append(UsageSegment(start: base.addingTimeInterval(Double(i)*300), duration: 300, appName: "Xcode", bundleID: "com.apple.dt.Xcode")) }
 for i in 0..<30 { let app = i % 2 == 0 ? ("Safari","com.apple.Safari") : ("Slack","com.tinyspeck.slack"); segs.append(UsageSegment(start: base.addingTimeInterval(3600 + Double(i)*120), duration: 115, appName: app.0, bundleID: app.1)) }
 // 14:00-15:00 Notes calm
-for i in 0..<4 { segs.append(UsageSegment(start: base.addingTimeInterval(5*3600 + Double(i)*900), duration: 900, appName: "Notes", bundleID: "com.apple.Notes")) }
+for i in 0..<3 { segs.append(UsageSegment(start: base.addingTimeInterval(5*3600 + Double(i)*900), duration: 900, appName: "Notes", bundleID: "com.apple.Notes")) }
 let r = UsageInsightsEngine.report(samples: segs, focus: [FocusSegment(start: base, duration: 1500)], comebackTasks: 2, days: 1, now: base.addingTimeInterval(8*3600), calendar: cal)
-check(Int(r.totalTracked) == 12*300 + 30*115 + 4*900, "total tracked")
+check(Int(r.totalTracked) == 12*300 + 30*115 + 3*900, "total tracked")
 check(r.longestStretch?.appName == "Xcode" && Int(r.longestStretch!.duration) == 3600, "longest stretch merged: \(String(describing: r.longestStretch))")
 check(r.hourly.count == 24, "24 buckets")
 check(r.totalSwitches >= 29, "switches \(r.totalSwitches)")

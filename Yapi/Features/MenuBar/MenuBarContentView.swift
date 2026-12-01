@@ -3,33 +3,32 @@ import SwiftData
 
 /// What sits in the menu bar itself: an icon plus the next anchor, short.
 struct MenuBarLabel: View {
-    @Query(filter: #Predicate<TaskItem> { !$0.completed && !$0.isResting && $0.scheduledTime != nil },
-           sort: \TaskItem.scheduledTime)
-    private var timed: [TaskItem]
+    @Environment(\.openWindow) private var openWindow
 
+    // Icon only. A Label with the word "Yapi" plus @Query was a known first-run
+    // risk, and on a full menu bar the text gets pushed into the hidden extras.
+    // Current / next still shows inside the menu bar window.
     var body: some View {
-        let ranking = RankingService()
-        let now = Date()
-        if let current = ranking.currentTask(in: timed, now: now) {
-            Label(Self.short(current.title), systemImage: "circle.inset.filled")
-        } else if let next = ranking.nextTask(in: timed, now: now),
-                  let start = next.scheduledTime,
-                  start.timeIntervalSince(now) < 3 * 3600 {
-            Label("\(Self.short(next.title)) · \(Format.relative(to: start, now: now))", systemImage: "circle.dotted")
-        } else {
-            Label(Copy.appName, systemImage: "circle.hexagongrid")
-        }
-    }
-
-    static func short(_ text: String) -> String {
-        text.count > 22 ? String(text.prefix(21)) + "…" : text
+        Image(systemName: "circle.hexagongrid")
+            .symbolRenderingMode(.hierarchical)
+            .help(Copy.appName)
+            .onReceive(NotificationCenter.default.publisher(for: .yapiOpenMain)) { note in
+                AppDelegate.shared?.noteMainWindowRequested()
+                if let section = note.object as? MainSection {
+                    AppState.shared.selectedSection = section
+                }
+                openWindow(id: "main")
+                NSApp.activate(ignoringOtherApps: true)
+            }
     }
 }
 
-/// The menu bar window: now, next, and one-click actions.
+/// The compact menu bar window (about 260 pt wide): now/next in one line
+/// each, speak or type a task, and small doors into the main window.
 struct MenuBarContentView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var companion: CompanionService
     @AppStorage(CompanionService.enabledKey) private var showPet = true
@@ -42,8 +41,8 @@ struct MenuBarContentView: View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             content(now: context.date)
         }
-        .padding(DesignTokens.Spacing.md)
-        .frame(width: 320)
+        .padding(10)
+        .frame(width: 260)
     }
 
     @ViewBuilder
@@ -52,106 +51,127 @@ struct MenuBarContentView: View {
         let current = ranking.currentTask(in: openTasks, now: now)
         let next = ranking.nextTask(in: openTasks, now: now)
 
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
-            HStack {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
                 Text(Format.longDay(now))
                     .font(DesignTokens.Typography.captionBold)
                     .foregroundStyle(DesignTokens.Colors.textSecondary)
                 Spacer()
                 if showPet {
                     Text(companion.currentMood.emoji)
-                        .font(.system(size: 18))
+                        .font(.system(size: 14))
                         .help(companion.currentMood.message)
                 }
             }
 
             if appState.showingReturnCard {
                 Label(Copy.menuBarWelcomeBack, systemImage: "sun.max")
-                    .font(DesignTokens.Typography.callout)
+                    .font(DesignTokens.Typography.caption)
                     .foregroundStyle(DesignTokens.Colors.accent)
             }
 
-            if let current {
-                anchorCard(title: current.title, label: Copy.menuBarNowLabel, task: current, now: now, isNow: true)
+            VStack(alignment: .leading, spacing: 4) {
+                if let current {
+                    anchorLine(label: Copy.menuBarNowLabel, task: current, now: now, isNow: true)
+                }
+                if let next {
+                    anchorLine(label: Copy.menuBarNextLabel, task: next, now: now, isNow: false)
+                }
+                if current == nil && next == nil {
+                    Text(Copy.menuBarNoTasks)
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            if let next {
-                anchorCard(title: next.title, label: Copy.menuBarNextLabel, task: next, now: now, isNow: false)
-            }
-            if current == nil && next == nil {
-                Text(Copy.menuBarNoTasks)
-                    .font(DesignTokens.Typography.callout)
-                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+            .padding(8)
+            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            VStack(spacing: 0) {
+                MenuRow(title: Copy.menuBarSpeak, icon: "waveform", shortcut: Copy.hotkeyDisplay) {
+                    capture(listening: true)
+                }
+                MenuRow(title: Copy.menuBarType, icon: "keyboard") {
+                    capture(listening: false)
+                }
             }
 
-            Divider()
-
-            VStack(spacing: 2) {
-                MenuRow(title: Copy.menuBarQuickCapture, icon: "plus.circle", shortcut: Copy.hotkeyDisplay) {
-                    AppDelegate.shared?.showCapturePanel()
-                }
-                MenuRow(title: Copy.menuBarOpenTimeline, icon: "sun.horizon") {
-                    open(.today)
-                }
-                MenuRow(title: Copy.menuBarStartFocus, icon: "timer") {
+            HStack(spacing: 4) {
+                SectionDoor(title: Copy.menuBarToday, icon: "sun.horizon") { open(.today) }
+                SectionDoor(title: Copy.menuBarFocus, icon: "timer") {
                     appState.startFocus(on: current ?? next)
                     open(.focus)
                 }
-                MenuRow(title: Copy.menuBarJournal, icon: "waveform") {
-                    open(.journal)
-                }
+                SectionDoor(title: Copy.menuBarJournal, icon: "book") { open(.journal) }
+                SectionDoor(title: Copy.menuBarPatterns, icon: "chart.bar") { open(.patterns) }
             }
 
             Divider()
 
             HStack {
                 SettingsLink {
-                    Text(Copy.menuBarSettings)
+                    Image(systemName: "gearshape")
                 }
                 .buttonStyle(.plain)
-                .font(DesignTokens.Typography.callout)
-                .foregroundStyle(DesignTokens.Colors.textSecondary)
+                .help(Copy.menuBarSettings)
+                .accessibilityLabel(Copy.menuBarSettings)
                 Spacer()
-                Button(Copy.menuBarQuit) { NSApplication.shared.terminate(nil) }
-                    .buttonStyle(.plain)
-                    .font(DesignTokens.Typography.callout)
-                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                Button { NSApplication.shared.terminate(nil) } label: {
+                    Image(systemName: "power")
+                }
+                .buttonStyle(.plain)
+                .help(Copy.menuBarQuit)
+                .accessibilityLabel(Copy.menuBarQuit)
             }
+            .font(.system(size: 12))
+            .foregroundStyle(DesignTokens.Colors.textSecondary)
         }
     }
 
-    private func anchorCard(title: String, label: String, task: TaskItem, now: Date, isNow: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    /// One line: dot · Now/Next · title · time left / starts in.
+    private func anchorLine(label: String, task: TaskItem, now: Date, isNow: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 Circle()
                     .fill(DesignTokens.Colors.folder(task.inferredFolder))
-                    .frame(width: 7, height: 7)
+                    .frame(width: 6, height: 6)
                 Text(label)
-                    .font(DesignTokens.Typography.captionBold)
-                    .foregroundStyle(DesignTokens.Colors.textSecondary)
-                Spacer()
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .foregroundStyle(DesignTokens.Colors.textTertiary)
+                Text(task.title)
+                    .font(DesignTokens.Typography.callout)
+                    .foregroundStyle(DesignTokens.Colors.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
                 if let start = task.scheduledTime {
                     Text(isNow ? String(format: Copy.menuBarLeft, Format.minutes((task.endTime ?? start).timeIntervalSince(now)))
                                : Format.relative(to: start, now: now))
                         .font(DesignTokens.Typography.caption)
                         .foregroundStyle(DesignTokens.Colors.textSecondary)
+                        .lineLimit(1)
                 }
             }
-            Text(title)
-                .font(DesignTokens.Typography.bodyBold)
-                .foregroundStyle(DesignTokens.Colors.textPrimary)
-                .lineLimit(2)
             if isNow, let start = task.scheduledTime, let end = task.endTime {
                 // Time made visible: how much of this block is left.
                 let total = max(end.timeIntervalSince(start), 1)
                 let left = max(0, min(1, end.timeIntervalSince(now) / total))
                 ProgressView(value: left)
+                    .progressViewStyle(.linear)
+                    .controlSize(.mini)
                     .tint(DesignTokens.Colors.accent)
             }
         }
-        .glassCard(radius: DesignTokens.CornerRadius.md, padding: 12)
     }
 
+    private func capture(listening: Bool) {
+        dismiss()
+        AppDelegate.shared?.showCapturePanel(listening: listening)
+    }
+
+    /// The only way the big window opens: an explicit click here (or yapi://open).
     private func open(_ section: MainSection) {
+        AppDelegate.shared?.noteMainWindowRequested()
         appState.selectedSection = section
         openWindow(id: "main")
         NSApp.activate(ignoringOtherApps: true)
@@ -167,9 +187,10 @@ private struct MenuRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack {
+            HStack(spacing: 8) {
                 Image(systemName: icon)
-                    .frame(width: 18)
+                    .font(.system(size: 12))
+                    .frame(width: 16)
                     .foregroundStyle(DesignTokens.Colors.accent)
                 Text(title)
                     .foregroundStyle(DesignTokens.Colors.textPrimary)
@@ -181,12 +202,42 @@ private struct MenuRow: View {
                 }
             }
             .font(DesignTokens.Typography.callout)
-            .padding(.vertical, 6)
-            .padding(.horizontal, 8)
-            .background(hovering ? DesignTokens.Colors.accent.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .padding(.vertical, 4)
+            .padding(.horizontal, 6)
+            .background(hovering ? DesignTokens.Colors.accent.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 7))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
+/// Small icon + word button that opens one main-window section.
+private struct SectionDoor: View {
+    let title: String
+    let icon: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                Image(systemName: icon)
+                    .font(.system(size: 12))
+                    .foregroundStyle(DesignTokens.Colors.accent)
+                Text(title)
+                    .font(.system(size: 10, design: .rounded))
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 5)
+            .background(hovering ? DesignTokens.Colors.accent.opacity(0.10) : Color.primary.opacity(0.03),
+                        in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(title)
         .onHover { hovering = $0 }
     }
 }
