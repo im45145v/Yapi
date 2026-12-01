@@ -24,6 +24,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UsageTracker.shared.configure(container: container)
         try? RankingService().autoRestStaleTasks(in: ModelContext(container))
         NotificationService.shared.refresh()
+        let names = [
+            NSWindow.didBecomeMainNotification,
+            NSWindow.didBecomeKeyNotification,
+            NSWindow.didChangeOcclusionStateNotification,
+            NSApplication.didBecomeActiveNotification
+        ]
+        for name in names {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                self?.closeUnrequestedMainWindows(reason: note.name.rawValue)
+            }
+        }
         closeUnrequestedMainWindowAtLaunch()
     }
 
@@ -42,19 +53,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// SwiftUI may create or restore the main Window at launch on its own.
     /// Close it unless someone explicitly asked for it.
     private func closeUnrequestedMainWindowAtLaunch() {
-        for delay in [0.2, 0.8] {
+        for delay in [0.2, 0.8, 1.5] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard let self, !self.mainWindowRequested else { return }
-                for window in NSApp.windows where Self.isMainWindow(window) && window.isVisible {
-                    window.close()
-                }
+                self.closeUnrequestedMainWindows(reason: "launch+\(delay)")
             }
         }
     }
 
+    func closeUnrequestedMainWindows(reason: String) {
+        guard !mainWindowRequested else { return }
+        for window in NSApp.windows {
+            let size = window.frame.size
+            NSLog("Yapi: window scan [\(reason)] class=\(type(of: window)) id=\(window.identifier?.rawValue ?? "nil") title=\(window.title.debugDescription) size=\(size) level=\(window.level.rawValue) visible=\(window.isVisible) panel=\(window is NSPanel)")
+            closeIfUnrequestedMain(window)
+        }
+    }
+
+    private func closeIfUnrequestedMain(_ window: NSWindow) {
+        guard !mainWindowRequested, window.isVisible, Self.isMainWindow(window) else { return }
+        NSLog("Yapi: closing unrequested window id=\(window.identifier?.rawValue ?? "nil") title=\(window.title) size=\(window.frame.size)")
+        window.isRestorable = false
+        window.orderOut(nil)
+        window.close()
+    }
+
     static func isMainWindow(_ window: NSWindow) -> Bool {
         guard !(window is NSPanel) else { return false }
-        return window.identifier?.rawValue.hasPrefix("main") == true || window.title == Copy.appName
+        let id = window.identifier?.rawValue ?? ""
+        if id.localizedCaseInsensitiveContains("main") { return true }
+        if window.title == Copy.appName { return true }
+        // Hidden title bar can leave title empty and the SwiftUI id unset
+        // for a moment. The Today window is the large normal-level window.
+        let size = window.frame.size
+        // Don't close the menu bar extra (narrow) or the capture panel (already excluded).
+        if size.width >= 700 && size.height >= 540 {
+            return true
+        }
+        return false
     }
 
     /// Set by every explicit "open the window" action.
@@ -126,6 +162,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         positionPanel(panel)
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+        closeUnrequestedMainWindows(reason: "capture")
+        DispatchQueue.main.async { [weak self] in
+            self?.closeUnrequestedMainWindows(reason: "capture+async")
+        }
     }
 
     private func makeCapturePanel() -> CapturePanel {
