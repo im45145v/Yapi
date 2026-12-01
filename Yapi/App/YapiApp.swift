@@ -29,6 +29,9 @@ struct YapiApp: App {
                 .frame(minWidth: 720, minHeight: 560)
         }
         .defaultSize(width: 900, height: 720)
+        // yapi:// links are handled by AppDelegate. Without this, SwiftUI
+        // opens the main Window for every incoming URL.
+        .handlesExternalEvents(matching: Set(["yapi-main-window-never"]))
         .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {

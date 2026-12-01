@@ -157,7 +157,10 @@ enum TextRules {
         "i", "me", "my", "we", "us", "you", "him", "her", "them", "the", "a", "an", "it", "this", "that",
         "today", "tomorrow", "tonight", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
         "january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
-        "november", "december", "class", "team", "everyone", "yapi", "iim", "bipa", "dipl", "pr", "mba"
+        "november", "december", "class", "team", "everyone", "yapi", "iim", "bipa", "dipl", "pr", "mba",
+        // Relationship words are folders, not people.
+        "mom", "mum", "mommy", "mummy", "dad", "daddy", "papa", "mother", "father", "sister", "brother",
+        "sis", "bro", "wife", "husband", "boss", "grandma", "grandpa", "aunt", "uncle", "parents", "family"
     ]
 
     /// Words that start an ask ("Email Ashish") and must never become part of a

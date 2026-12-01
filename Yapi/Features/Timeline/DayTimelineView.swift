@@ -324,6 +324,7 @@ struct TaskPebble: View {
         .padding(.vertical, 7)
         .background(.regularMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(DesignTokens.Colors.hairline))
+        .help(task.rawInput.isEmpty ? task.title : String(format: Copy.taskYouSaid, task.rawInput))
         .taskContextMenu(task)
     }
 }
@@ -340,6 +341,11 @@ private struct TaskContextMenu: ViewModifier {
             Button(Copy.taskStartFocus) { appState.startFocus(on: task) }
             Button(task.markedAsHard ? Copy.taskUnmarkHard : Copy.taskMarkHard) {
                 task.markedAsHard.toggle()
+                save()
+            }
+            Button(Copy.taskThisEvening) {
+                task.moveToThisEvening()
+                NotificationService.shared.scheduleReminders(for: task)
                 save()
             }
             Button(Copy.taskMoveToTomorrow) {

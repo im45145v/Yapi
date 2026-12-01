@@ -21,6 +21,17 @@ final class PersistenceController {
         export["journalEntries"] = try context.fetch(FetchDescriptor<JournalEntry>()).map { journalToDict($0, iso) }
         export["focusSessions"] = try context.fetch(FetchDescriptor<FocusSession>()).map { sessionToDict($0, iso) }
         export["usageSamples"] = try context.fetch(FetchDescriptor<UsageSample>()).map { usageToDict($0, iso) }
+        export["captures"] = try context.fetch(FetchDescriptor<CaptureRecord>()).map { record -> [String: Any] in
+            [
+                "createdAt": iso.string(from: record.createdAt),
+                "heardText": record.heardText,
+                "text": record.text,
+                "spoken": record.spoken,
+                "language": record.languageCode,
+                "taskCount": record.taskCount
+            ]
+        }
+        export["spellingCorrections"] = SpellingCorrections.load().map { ["heard": $0.heard, "written": $0.written] }
 
         let json = try JSONSerialization.data(withJSONObject: export, options: [.prettyPrinted, .sortedKeys])
         let stamp = DateFormatter()
@@ -44,6 +55,7 @@ final class PersistenceController {
         try context.save()
         try context.delete(model: JournalEntry.self)
         try context.delete(model: UsageSample.self)
+        try context.delete(model: CaptureRecord.self)
         try context.delete(model: Folder.self)
         try context.save()
         JournalStorage.deleteAllAudio()

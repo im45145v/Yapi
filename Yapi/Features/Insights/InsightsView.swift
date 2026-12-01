@@ -11,6 +11,7 @@ struct InsightsView: View {
 
     @Query(sort: \FocusSession.startTime, order: .reverse) private var sessions: [FocusSession]
     @Query(filter: #Predicate<TaskItem> { $0.returnCount > 0 }) private var comebackTasks: [TaskItem]
+    @Query(sort: \CaptureRecord.createdAt) private var captureRecords: [CaptureRecord]
 
     @State private var rangeDays = 7
     @State private var report: UsageReport?
@@ -22,6 +23,7 @@ struct InsightsView: View {
                 header
                 if tracker.isEnabled {
                     controls
+                    capturesCard
                     if let report, !report.isEmpty {
                         observations(report)
                         rhythmChart(report)
@@ -69,6 +71,72 @@ struct InsightsView: View {
             comebackTasks: comebackTasks.count,
             days: rangeDays
         )
+    }
+
+    // MARK: - Captures (Yapi's own records; shown only after opting in)
+
+    private var captureStats: CaptureStats {
+        CaptureStats.make(
+            captureRecords.map { CaptureEvent(date: $0.createdAt, spoken: $0.spoken, taskCount: $0.taskCount) },
+            rangeDays: rangeDays
+        )
+    }
+
+    private var capturesCard: some View {
+        let stats = captureStats
+        return VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            SectionHeader(title: Copy.insightsCapturesTitle)
+            if stats.firstCapture == nil {
+                Text(Copy.insightsCapturesNone)
+                    .font(DesignTokens.Typography.callout)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+            } else {
+                HStack(spacing: DesignTokens.Spacing.lg) {
+                    statPill(value: stats.captures, label: Copy.insightsCapturesCount)
+                    statPill(value: stats.tasks, label: Copy.insightsCapturesTasks)
+                    statPill(value: stats.spoken, label: Copy.insightsCapturesSpoken)
+                    statPill(value: stats.typed, label: Copy.insightsCapturesTyped)
+                    statPill(value: stats.daysWithCaptures, label: Copy.insightsCapturesDays)
+                }
+                captureGrid(stats.daily)
+                if let first = stats.firstCapture {
+                    Text(String(format: Copy.insightsCapturesSince, Format.day(first)))
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                }
+            }
+        }
+        .glassCard()
+    }
+
+    private func statPill(value: Int, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("\(value)")
+                .font(DesignTokens.Typography.title2)
+                .monospacedDigit()
+            Text(label)
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+        }
+    }
+
+    /// Twelve quiet weeks, one square per day, oldest left. Empty days are
+    /// just empty: no red, no "missed".
+    private func captureGrid(_ daily: [Int]) -> some View {
+        let weeks = stride(from: 0, to: daily.count, by: 7).map { Array(daily[$0..<min($0 + 7, daily.count)]) }
+        let peak = max(1, daily.max() ?? 1)
+        return HStack(alignment: .top, spacing: 3) {
+            ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
+                VStack(spacing: 3) {
+                    ForEach(Array(week.enumerated()), id: \.offset) { _, count in
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(count == 0 ? Color.primary.opacity(0.06) : DesignTokens.Colors.accent.opacity(0.25 + 0.6 * Double(count) / Double(peak)))
+                            .frame(width: 9, height: 9)
+                    }
+                }
+            }
+        }
+        .accessibilityLabel(Copy.insightsCapturesGrid)
     }
 
     // MARK: - Sections

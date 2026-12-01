@@ -37,12 +37,28 @@ struct MenuBarContentView: View {
            sort: \TaskItem.scheduledTime)
     private var openTasks: [TaskItem]
 
+    @Query(sort: \CaptureRecord.createdAt, order: .reverse)
+    private var captures: [CaptureRecord]
+
+    @State private var hoveredAnchor: UUID?
+    @State private var justDone: String?
+
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             content(now: context.date)
         }
         .padding(10)
         .frame(width: 260)
+    }
+
+    /// First untimed task for today (or captured today), so the menu still
+    /// offers one small thing when nothing is timed.
+    private func anyTimeTask(now: Date) -> TaskItem? {
+        let cal = Calendar.current
+        return openTasks
+            .filter { $0.scheduledTime == nil && ($0.isOn(day: now) || ($0.day == nil && cal.isDate($0.createdAt, inSameDayAs: now))) }
+            .sorted { $0.createdAt > $1.createdAt }
+            .first
     }
 
     @ViewBuilder
@@ -57,6 +73,12 @@ struct MenuBarContentView: View {
                     .font(DesignTokens.Typography.captionBold)
                     .foregroundStyle(DesignTokens.Colors.textSecondary)
                 Spacer()
+                let todayCount = captures.prefix(200).filter { Calendar.current.isDate($0.createdAt, inSameDayAs: now) }.reduce(0) { $0 + $1.taskCount }
+                if todayCount > 0 {
+                    Text(String(format: Copy.menuBarCapturedToday, todayCount))
+                        .font(.system(size: 10, design: .rounded))
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                }
                 if showPet {
                     Text(companion.currentMood.emoji)
                         .font(.system(size: 14))
@@ -77,7 +99,16 @@ struct MenuBarContentView: View {
                 if let next {
                     anchorLine(label: Copy.menuBarNextLabel, task: next, now: now, isNow: false)
                 }
-                if current == nil && next == nil {
+                if current == nil && next == nil, let loose = anyTimeTask(now: now) {
+                    anchorLine(label: Copy.menuBarAnyTimeLabel, task: loose, now: now, isNow: false)
+                }
+                if let justDone {
+                    Label(justDone, systemImage: "checkmark.circle.fill")
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.success)
+                        .transition(.opacity)
+                }
+                if current == nil && next == nil && anyTimeTask(now: now) == nil && justDone == nil {
                     Text(Copy.menuBarNoTasks)
                         .font(DesignTokens.Typography.caption)
                         .foregroundStyle(DesignTokens.Colors.textSecondary)
@@ -144,7 +175,9 @@ struct MenuBarContentView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 4)
-                if let start = task.scheduledTime {
+                if hoveredAnchor == task.id {
+                    anchorActions(task)
+                } else if let start = task.scheduledTime {
                     Text(isNow ? String(format: Copy.menuBarLeft, Format.minutes((task.endTime ?? start).timeIntervalSince(now)))
                                : Format.relative(to: start, now: now))
                         .font(DesignTokens.Typography.caption)
@@ -152,6 +185,10 @@ struct MenuBarContentView: View {
                         .lineLimit(1)
                 }
             }
+            .frame(height: 18)
+            .contentShape(Rectangle())
+            .onHover { inside in hoveredAnchor = inside ? task.id : (hoveredAnchor == task.id ? nil : hoveredAnchor) }
+            .help(task.rawInput.isEmpty ? task.title : String(format: Copy.taskYouSaid, task.rawInput))
             if isNow, let start = task.scheduledTime, let end = task.endTime {
                 // Time made visible: how much of this block is left.
                 let total = max(end.timeIntervalSince(start), 1)
@@ -162,6 +199,57 @@ struct MenuBarContentView: View {
                     .tint(DesignTokens.Colors.accent)
             }
         }
+    }
+
+    /// Done and Later, right in the menu bar. No need to open Today.
+    private func anchorActions(_ task: TaskItem) -> some View {
+        HStack(spacing: 2) {
+            Button { complete(task) } label: {
+                Image(systemName: "checkmark.circle")
+                    .foregroundStyle(DesignTokens.Colors.success)
+                    .frame(width: 20, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(Copy.menuBarDone)
+            .accessibilityLabel(Copy.menuBarDone)
+
+            Menu {
+                Button(Copy.menuBarSnooze15) { snooze(task) { $0.snooze(minutes: 15) } }
+                Button(Copy.menuBarSnooze60) { snooze(task) { $0.snooze(minutes: 60) } }
+                Button(Copy.menuBarSnoozeEvening) { snooze(task) { $0.moveToThisEvening() } }
+                Button(Copy.menuBarSnoozeTomorrow) { snooze(task) { $0.moveToTomorrow() } }
+            } label: {
+                Image(systemName: "clock.arrow.circlepath")
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(Copy.menuBarSnooze)
+            .accessibilityLabel(Copy.menuBarSnooze)
+        }
+        .font(.system(size: 12))
+    }
+
+    private func complete(_ task: TaskItem) {
+        task.complete()
+        NotificationService.shared.cancelReminders(for: task)
+        try? modelContext.save()
+        companion.reactToTaskCompletion(task)
+        hoveredAnchor = nil
+        withAnimation(DesignTokens.Animation.gentle) { justDone = Copy.menuBarNiceOne }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            withAnimation(DesignTokens.Animation.gentle) { justDone = nil }
+        }
+    }
+
+    private func snooze(_ task: TaskItem, _ change: (TaskItem) -> Void) {
+        change(task)
+        NotificationService.shared.scheduleReminders(for: task)
+        try? modelContext.save()
+        hoveredAnchor = nil
     }
 
     private func capture(listening: Bool) {

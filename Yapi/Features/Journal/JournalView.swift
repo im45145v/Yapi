@@ -11,6 +11,7 @@ struct JournalView: View {
     @State private var showingRecorder = false
     @State private var typedNote = ""
     @State private var search = ""
+    @State private var showCaptures = false
 
     private var filtered: [JournalEntry] {
         let q = search.trimmingCharacters(in: .whitespaces)
@@ -28,6 +29,16 @@ struct JournalView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: DesignTokens.Spacing.lg) {
                 header
+                Picker("", selection: $showCaptures) {
+                    Text(Copy.journalTabNotes).tag(false)
+                    Text(Copy.journalTabCaptures).tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 240)
+                if showCaptures {
+                    CaptureHistoryView(search: search)
+                } else {
                 composer
                 if entries.isEmpty {
                     CalmEmptyState(icon: "waveform", title: Copy.journalNoEntries, message: Copy.journalEmptyHint)
@@ -41,12 +52,13 @@ struct JournalView: View {
                         }
                     }
                 }
+                }
             }
             .padding(DesignTokens.Spacing.xl)
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .searchable(text: $search, placement: .toolbar, prompt: Copy.journalSearch)
+        .searchable(text: $search, placement: .toolbar, prompt: showCaptures ? Copy.capturesSearch : Copy.journalSearch)
         .sheet(isPresented: $showingRecorder) {
             JournalRecorderView()
         }

@@ -128,4 +128,25 @@ final class TaskItem {
         isResting = false
         touch()
     }
+
+    /// Gentle snooze from the menu bar: pushes the start later, never guilt.
+    func snooze(minutes: Int, now: Date = Date()) {
+        let base = max(scheduledTime ?? now, now)
+        let next = base.addingTimeInterval(TimeInterval(minutes * 60))
+        scheduledTime = next
+        scheduledDate = Calendar.current.startOfDay(for: next)
+        isResting = false
+        touch()
+    }
+
+    /// "This evening": today at 6 PM, or in an hour if it is already evening.
+    func moveToThisEvening(now: Date = Date()) {
+        let cal = Calendar.current
+        var target = cal.date(bySettingHour: 18, minute: 0, second: 0, of: now) ?? now
+        if target <= now { target = now.addingTimeInterval(3600) }
+        scheduledTime = target
+        scheduledDate = cal.startOfDay(for: target)
+        isResting = false
+        touch()
+    }
 }

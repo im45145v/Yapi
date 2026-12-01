@@ -2,6 +2,14 @@ import Cocoa
 import SwiftUI
 import SwiftData
 import Carbon.HIToolbox
+import os
+
+/// Public (unredacted) log lines for local debugging: `/usr/bin/log stream --predicate 'subsystem == "com.yapi.Yapi"'`.
+let yapiLog = Logger(subsystem: "com.yapi.Yapi", category: "app")
+
+func ylog(_ message: String) {
+    yapiLog.notice("\(message, privacy: .public)")
+}
 
 /// Lives in the menu bar (no Dock icon). Owns the global hotkey and the
 /// floating capture panel, which is plain AppKit so it can appear over any app.
@@ -11,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var capturePanel: CapturePanel?
     private var hotKeyRef: EventHotKeyRef?
     private var hotKeyHandler: EventHandlerRef?
+    private var escMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.shared = self
@@ -18,7 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ProcessInfo.processInfo.disableAutomaticTermination("Yapi is in the menu bar")
 
         registerGlobalHotkey()
-        NSLog("Yapi: launched, hotkey ref \(hotKeyRef != nil)")
+        installEscMonitor()
+        ylog("Yapi: launched, hotkey ref \(hotKeyRef != nil)")
 
         let container = ModelStore.shared
         UsageTracker.shared.configure(container: container)
@@ -64,15 +74,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func closeUnrequestedMainWindows(reason: String) {
         guard !mainWindowRequested else { return }
         for window in NSApp.windows {
-            let size = window.frame.size
-            NSLog("Yapi: window scan [\(reason)] class=\(type(of: window)) id=\(window.identifier?.rawValue ?? "nil") title=\(window.title.debugDescription) size=\(size) level=\(window.level.rawValue) visible=\(window.isVisible) panel=\(window is NSPanel)")
             closeIfUnrequestedMain(window)
         }
     }
 
     private func closeIfUnrequestedMain(_ window: NSWindow) {
         guard !mainWindowRequested, window.isVisible, Self.isMainWindow(window) else { return }
-        NSLog("Yapi: closing unrequested window id=\(window.identifier?.rawValue ?? "nil") title=\(window.title) size=\(window.frame.size)")
+        ylog("Yapi: closing unrequested window id=\(window.identifier?.rawValue ?? "nil") title=\(window.title) size=\(window.frame.size)")
         window.isRestorable = false
         window.orderOut(nil)
         window.close()
@@ -113,7 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let hotKeyID = EventHotKeyID(signature: OSType(0x5941_5049), id: 1) // 'YAPI'
         let status = RegisterEventHotKey(UInt32(kVK_Space), UInt32(cmdKey | shiftKey), hotKeyID, GetApplicationEventTarget(), 0, &hotKeyRef)
-        NSLog("Yapi: RegisterEventHotKey status \(status) (0 is ok)")
+        ylog("Yapi: RegisterEventHotKey status \(status) (0 is ok)")
     }
 
     // MARK: - Capture panel
@@ -122,6 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// it's open, it cancels: closing tears the view down, which stops the mic
     /// and drops anything not yet saved.
     func toggleCapturePanel() {
+        ylog("Yapi: hotkey, panel visible=\(capturePanel?.isVisible == true)")
         if let panel = capturePanel, panel.isVisible {
             panel.close()
         } else {
@@ -140,13 +149,67 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         showCapturePanel(listening: Self.listenOnHotkey)
     }
 
-    func showCapturePanel(listening: Bool) {
+    static func query(_ url: URL, _ name: String) -> String? {
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == name }?.value
+    }
+
+    #if DEBUG
+    /// Removes the newest capture and the tasks (and new people) it made.
+    /// Used to clean up after a test capture without touching anything older.
+    @MainActor
+    private func debugDeleteLastCapture() {
+        let context = ModelStore.shared.mainContext
+        var descriptor = FetchDescriptor<CaptureRecord>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
+        descriptor.fetchLimit = 1
+        guard let record = try? context.fetch(descriptor).first else { return }
+        var raws = Set<String>()
+        for id in record.taskIDs {
+            let td = FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == id })
+            if let task = try? context.fetch(td).first {
+                raws.insert(task.rawInput)
+                NotificationService.shared.cancelReminders(for: task)
+                context.delete(task)
+            }
+        }
+        context.delete(record)
+        try? context.save()
+        let people = (try? context.fetch(FetchDescriptor<Person>())) ?? []
+        for person in people where person.tasks.isEmpty && raws.contains(person.extractedFrom) {
+            context.delete(person)
+        }
+        try? context.save()
+        ylog("debug: deleted last capture (\(raws.count) tasks)")
+    }
+
+    private func debugPost(text: String) {
+        for scalar in text.unicodeScalars {
+            debugPostKey(characters: String(scalar), keyCode: 0)
+        }
+    }
+
+    private func debugPostKey(characters: String, keyCode: UInt16) {
+        guard let panel = capturePanel, panel.isVisible else { ylog("debug key: no panel"); return }
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            if let event = NSEvent.keyEvent(
+                with: type, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                context: nil, characters: characters, charactersIgnoringModifiers: characters,
+                isARepeat: false, keyCode: keyCode
+            ) {
+                NSApp.postEvent(event, atStart: false)
+            }
+        }
+    }
+    #endif
+
+    func showCapturePanel(listening: Bool, initialText: String = "") {
         let panel = capturePanel ?? makeCapturePanel()
         capturePanel = panel
 
         // Fresh view each time, so the bar always opens empty and calm.
         let root = CaptureView(
             startListening: listening,
+            initialText: initialText,
             onDismiss: { [weak panel] in panel?.close() },
             onSize: { [weak panel] size in panel?.fit(contentSize: size) }
         )
@@ -160,11 +223,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.setContentSize(fitting.width > 0 ? fitting : NSSize(width: CaptureView.width, height: 48))
 
         positionPanel(panel)
-        NSApp.activate(ignoringOtherApps: true)
-        panel.makeKeyAndOrderFront(nil)
+        focus(panel)
         closeUnrequestedMainWindows(reason: "capture")
         DispatchQueue.main.async { [weak self] in
             self?.closeUnrequestedMainWindows(reason: "capture+async")
+        }
+    }
+
+    /// The bar must really be the key window, or typing and Esc go to the
+    /// app underneath. Activate Yapi (it has no Dock icon, so nothing else
+    /// appears), make the panel key, then hand focus to its text field.
+    private func focus(_ panel: CapturePanel) {
+        if #available(macOS 14.0, *) {
+            NSApp.activate()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        panel.makeKeyAndOrderFront(nil)
+        DispatchQueue.main.async {
+            if !panel.isKeyWindow {
+                NSApp.activate(ignoringOtherApps: true)
+                panel.makeKeyAndOrderFront(nil)
+            }
+            panel.makeKey()
+            ylog("Yapi: capture panel key=\(panel.isKeyWindow) appActive=\(NSApp.isActive) frame=\(panel.frame)")
+        }
+    }
+
+    /// Esc always reaches the bar, whatever has focus inside it. The bar
+    /// decides: close the spelling row if open, otherwise close (cancelling
+    /// anything unsaved).
+    private func installEscMonitor() {
+        guard escMonitor == nil else { return }
+        escMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard event.keyCode == UInt16(kVK_Escape),
+                  let panel = self?.capturePanel, panel.isVisible,
+                  event.window === panel || NSApp.keyWindow === panel else { return event }
+            ylog("Yapi: Esc in capture panel")
+            NotificationCenter.default.post(name: .yapiCaptureEscape, object: nil)
+            return nil
         }
     }
 
@@ -187,6 +284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.isMovableByWindowBackground = true
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
+        panel.becomesKeyOnlyIfNeeded = false
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
@@ -222,7 +320,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for url in urls {
             guard url.scheme?.lowercased() == "yapi" else { continue }
             let host = (url.host ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))).lowercased()
-            NSLog("Yapi: open url \(url.absoluteString) host \(host)")
+            ylog("Yapi: open url \(url.absoluteString) host \(host)")
             // Only "open"-style links show the main window. Capture links never do.
             switch host {
             case "capture", "quick-capture":
@@ -230,7 +328,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case "listen", "speak":
                 showCapturePanel(listening: true)
             case "type":
-                showCapturePanel(listening: false)
+                // yapi://type?text=… opens the bar with that text (handy for Shortcuts).
+                showCapturePanel(listening: false, initialText: Self.query(url, "text") ?? "")
             case "open", "main", "timeline", "today":
                 openMainWindow(section: .today)
             case "focus":
@@ -239,6 +338,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 openMainWindow(section: .journal)
             case "patterns":
                 openMainWindow(section: .patterns)
+            #if DEBUG
+            // Debug builds only: feed keys to the bar in-process, so typing and
+            // Esc can be checked without Accessibility permission for a tool.
+            case "debug-type":
+                debugPost(text: Self.query(url, "text") ?? "")
+            case "debug-return":
+                debugPostKey(characters: "\r", keyCode: UInt16(kVK_Return))
+            case "debug-esc":
+                debugPostKey(characters: "\u{1b}", keyCode: UInt16(kVK_Escape))
+            case "debug-delete-last-capture":
+                MainActor.assumeIsolated { debugDeleteLastCapture() }
+            case "debug-undo":
+                NotificationCenter.default.post(name: .yapiCaptureDebugUndo, object: nil)
+            case "debug-state":
+                ylog("debug-state panelVisible=\(capturePanel?.isVisible == true) key=\(capturePanel?.isKeyWindow == true) active=\(NSApp.isActive) frame=\(capturePanel?.frame ?? .zero) firstResponder=\(String(describing: capturePanel?.firstResponder.map { type(of: $0) }))")
+            #endif
             default:
                 break
             }
@@ -248,6 +363,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 extension Notification.Name {
     static let yapiOpenMain = Notification.Name("yapi.openMain")
+    static let yapiCaptureEscape = Notification.Name("yapi.captureEscape")
+    static let yapiCaptureDebugUndo = Notification.Name("yapi.captureDebugUndo")
 }
 
 /// A floating panel that can take keyboard focus and closes on Esc.

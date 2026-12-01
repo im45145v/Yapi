@@ -1,19 +1,18 @@
 import SwiftUI
 import SwiftData
 
-/// Compact, hands-free capture bar (about 420 × 48 pt, Spotlight-sized).
+/// Compact, hands-free capture bar (420 pt wide, one 48 pt line when empty).
 ///
-/// Hands-free path (default):
-///   ⌘⇧Space → listens at once (on-device speech) → you talk → after a short
-///   silence it stops, understands (on-device model, capped at a few seconds,
-///   rules otherwise) and saves → a one-line confirmation fades out by itself.
-///   Esc or ⌘⇧Space again cancels at any point before saving.
+/// Hands-free (default): ⌘⇧Space listens at once (on-device speech). After a
+/// short pause it stops, splits the stretch into tasks at clear boundaries
+/// ("and then", "also", lists, new sentences with their own action), parses
+/// each one, saves them all and shows a short list that fades by itself.
 ///
-/// Typing path: start typing at any time (even while listening) and the bar
-/// becomes a plain field; Return saves. If speech isn't allowed, it opens in
-/// this mode with one calm line saying why.
+/// Typing: type at any time (even while listening, or on the confirmation
+/// to keep going). Return saves. Several tasks in one line work the same way.
 ///
-/// Nothing is ever sent anywhere. Saving a task never sends a message or email.
+/// Esc closes. Before saving, Esc or ⌘⇧Space again cancels: nothing is kept.
+/// Nothing is ever sent anywhere. Saving never sends a message or email.
 struct CaptureView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \Folder.sortOrder) private var folders: [Folder]
@@ -23,54 +22,74 @@ struct CaptureView: View {
 
     enum Mode: Equatable { case starting, listening, typing, understanding, saved }
 
-    /// True: open listening (hotkey default). False: open as a typed field.
+    /// One saved task in this bar session (the confirmation list).
+    struct SavedItem: Identifiable {
+        let id: UUID
+        var data: ParsedTaskData
+        var segment: String
+    }
+
+    /// A small action next to the calm note line.
+    enum NoteAction { case openSpeechSettings }
+
     let startListening: Bool
+    /// Prefill (yapi://type?text=…). Typing mode.
+    var initialText: String = ""
     let onDismiss: () -> Void
     /// Reports the bar's size so the AppKit panel can hug it.
     var onSize: (CGSize) -> Void = { _ in }
 
     @State private var mode: Mode = .starting
     @State private var inputText = ""
-    /// The last transcript we put in the field. A difference means the person typed.
     @State private var lastSpoken = ""
+    @State private var liveCount = 1
+    /// Single task being typed: editable chips.
     @State private var parsed: ParsedTaskData?
+    /// Several tasks being typed: a short preview list.
+    @State private var previews: [ParsedTaskData] = []
     @State private var userEdited = false
     @State private var note: String?
-    @State private var saved: ParsedTaskData?
-    @State private var savedTaskID: UUID?
-    @State private var savedText = ""
-    /// When editing a just-saved task, the new save replaces it.
-    @State private var replacingTaskID: UUID?
+    @State private var noteAction: NoteAction?
+    @State private var batch: [SavedItem] = []
+    @State private var recordIDs: [UUID] = []
+    @State private var replacingTaskIDs: [UUID] = []
+    @State private var spellFixID: UUID?
+    @State private var spellHeard = ""
+    @State private var spellText = ""
+    @State private var hoveredItem: UUID?
     @State private var refineTask: Task<Void, Never>?
     @State private var listenTask: Task<Void, Never>?
     @State private var closeTask: Task<Void, Never>?
     @State private var hovering = false
     @FocusState private var inputFocused: Bool
+    @FocusState private var spellFocused: Bool
 
     // Hands-free timing
     private let silenceAfterSpeech: TimeInterval = 1.4
     private let silenceBeforeSpeech: TimeInterval = 7
-    private let maxListen: TimeInterval = 30
-    private let handsFreeModelCap: TimeInterval = 3.5
+    private let maxListen: TimeInterval = 45
+    private let handsFreeModelBudget: TimeInterval = 3.5
     private let confirmationSeconds: Double = 4
+    private let maxPreviewRows = 4
 
     static let width: CGFloat = 420
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             mainRow
-            if mode == .saved, let saved {
-                savedRow(saved)
-            } else if mode == .typing, let parsed, !trimmed(inputText).isEmpty {
-                editableChips(parsed)
+            if mode == .typing {
+                if previews.count > 1 {
+                    previewList
+                } else if let parsed, !trimmed(inputText).isEmpty {
+                    editableChips(parsed)
+                }
+            }
+            if mode == .saved, !batch.isEmpty {
+                savedList
+                if spellFixID != nil { spellFixRow }
             }
             if let note, mode == .typing || mode == .starting {
-                Text(note)
-                    .font(DesignTokens.Typography.caption)
-                    .foregroundStyle(DesignTokens.Colors.textSecondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, 32)
+                noteRow(note)
             }
         }
         .padding(.horizontal, 12)
@@ -89,52 +108,64 @@ struct CaptureView: View {
         )
         .onPreferenceChange(CaptureSizeKey.self) { size in onSize(size) }
         .animation(DesignTokens.Animation.gentle, value: mode)
+        .animation(DesignTokens.Animation.gentle, value: batch.count)
         .onHover { inside in
             hovering = inside
             if !inside, mode == .saved { scheduleAutoClose(after: 2) }
         }
         .onAppear {
             parser.prewarm()
-            if startListening { beginListening() } else { startTyping(note: nil) }
+            if !initialText.isEmpty {
+                inputText = initialText
+                startTyping(note: nil)
+            } else if startListening {
+                beginListening()
+            } else {
+                startTyping(note: nil)
+            }
+            // Focus once the panel is key (it becomes key on the next turn).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { inputFocused = true }
         }
         .onDisappear(perform: tearDown)
-        .onExitCommand { cancelAndClose() }
+        .onReceive(NotificationCenter.default.publisher(for: .yapiCaptureEscape)) { _ in escape() }
+        .onReceive(NotificationCenter.default.publisher(for: .yapiCaptureDebugUndo)) { _ in if mode == .saved { undoAll() } }
         .onChange(of: speech.transcribedText) { _, text in
             guard mode == .listening, !text.isEmpty else { return }
             lastSpoken = text
             inputText = text
+            liveCount = max(1, parser.segments(text).count)
         }
         .onChange(of: inputText) { _, newValue in
-            if mode == .listening, newValue != lastSpoken {
-                // A key was pressed: hand the field over to typing.
-                stopListeningForTyping()
+            switch mode {
+            case .listening where newValue != lastSpoken:
+                stopListeningForTyping()   // a key was pressed: typing takes over
+            case .saved where !newValue.isEmpty:
+                closeTask?.cancel()        // keep going: another line in the same stretch
+                spellFixID = nil
+                mode = .typing
+                scheduleParse(newValue)
+            case .typing:
+                scheduleParse(newValue)
+            default:
+                break
             }
-            if mode == .typing { scheduleParse(newValue) }
         }
     }
 
-    // MARK: - Rows
+    // MARK: - Main row
 
     private var mainRow: some View {
         HStack(spacing: 8) {
             leadingIcon
                 .frame(width: 24, height: 24)
 
-            if mode == .saved, let saved {
-                Text(saved.title)
-                    .font(.system(size: 15, weight: .medium, design: .rounded))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                TextField(placeholder, text: $inputText)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 16, design: .rounded))
-                    .lineLimit(1)
-                    .focused($inputFocused)
-                    .disabled(mode == .understanding)
-                    .onSubmit(submit)
-            }
+            TextField(placeholder, text: $inputText)
+                .textFieldStyle(.plain)
+                .font(.system(size: 16, design: .rounded))
+                .lineLimit(1)
+                .focused($inputFocused)
+                .disabled(mode == .understanding)
+                .onSubmit(submit)
 
             trailing
         }
@@ -181,11 +212,18 @@ struct CaptureView: View {
     private var trailing: some View {
         switch mode {
         case .saved:
-            EmptyView()
+            HStack(spacing: 2) {
+                smallAction(Copy.captureSayMore, icon: "mic") { beginListening() }
+                smallAction(batch.count > 1 ? Copy.captureUndoAll : Copy.captureUndo, icon: "arrow.uturn.backward") { undoAll() }
+            }
         case .understanding:
             Image(systemName: parser.status.isAvailable ? "sparkles" : "bolt")
                 .font(.system(size: 11))
                 .foregroundStyle(DesignTokens.Colors.textTertiary)
+        case .listening where liveCount > 1:
+            countBadge(liveCount)
+        case .typing where previews.count > 1:
+            countBadge(previews.count)
         default:
             Text(Copy.captureEsc)
                 .font(.system(size: 10, weight: .medium, design: .rounded))
@@ -196,39 +234,158 @@ struct CaptureView: View {
         }
     }
 
+    private func countBadge(_ n: Int) -> some View {
+        Text(String(format: Copy.captureTaskCount, n))
+            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+            .foregroundStyle(DesignTokens.Colors.accent)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(DesignTokens.Colors.accent.opacity(0.14), in: Capsule())
+            .help(Copy.captureSplitHelp)
+    }
+
     private var placeholder: String {
         switch mode {
-        case .listening, .starting: return Copy.captureListening
-        case .understanding: return Copy.captureUnderstanding
-        default: return Copy.captureTypePlaceholder
+        case .listening, .starting:
+            let code = speech.locale.language.languageCode?.identifier ?? "en"
+            return code == "en" ? Copy.captureListening : String(format: Copy.captureListeningIn, SpeechService.displayName(speech.locale))
+        case .understanding:
+            return Copy.captureUnderstanding
+        case .saved:
+            return batch.count > 1 ? String(format: Copy.captureSavedManyKeepGoing, batch.count) : Copy.captureSavedKeepGoing
+        case .typing:
+            return Copy.captureTypePlaceholder
         }
     }
 
-    /// Read-only chips plus quiet fixes. Ignore it and it fades away.
-    private func savedRow(_ data: ParsedTaskData) -> some View {
-        HStack(spacing: 5) {
-            summaryChips(data)
-            Spacer(minLength: 6)
-            smallAction(Copy.captureSayAgain, icon: "mic") { redo(listening: true) }
-            smallAction(Copy.captureEdit, icon: "pencil") { redo(listening: false) }
-            smallAction(Copy.captureUndo, icon: "arrow.uturn.backward") { undo() }
+    // MARK: - Note (voice off, didn't catch that)
+
+    private func noteRow(_ text: String) -> some View {
+        HStack(spacing: 6) {
+            Text(text)
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            if noteAction == .openSpeechSettings {
+                Button(Copy.captureOpenSettings) { openSpeechSettings() }
+                    .buttonStyle(.plain)
+                    .font(DesignTokens.Typography.captionBold)
+                    .foregroundStyle(DesignTokens.Colors.accent)
+            }
+            Spacer(minLength: 0)
         }
         .padding(.leading, 32)
     }
 
-    @ViewBuilder
-    private func summaryChips(_ data: ParsedTaskData) -> some View {
+    private func openSpeechSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    // MARK: - Typing preview (several tasks)
+
+    private var previewList: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(Array(previews.prefix(maxPreviewRows).enumerated()), id: \.offset) { _, data in
+                taskLine(data, trailingWhen: true)
+            }
+            if previews.count > maxPreviewRows {
+                Text(String(format: Copy.captureMoreTasks, previews.count - maxPreviewRows))
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textTertiary)
+            }
+        }
+        .padding(.leading, 32)
+        .transition(.opacity)
+    }
+
+    /// One compact line: folder dot, title, folder name, time only if said.
+    private func taskLine(_ data: ParsedTaskData, trailingWhen: Bool) -> some View {
         let folder = data.inferredFolder ?? Folder.inboxName
-        ChipView(text: folder, icon: DesignTokens.Colors.folderIcon(folder), color: DesignTokens.Colors.folder(folder), compact: true)
+        return HStack(spacing: 6) {
+            Circle()
+                .fill(DesignTokens.Colors.folder(folder))
+                .frame(width: 6, height: 6)
+            Text(data.title)
+                .font(.system(size: 12.5, design: .rounded))
+                .foregroundStyle(DesignTokens.Colors.textPrimary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 4)
+            if trailingWhen {
+                whenAndFolder(data, folder: folder)
+            }
+        }
+        .frame(height: 18)
+    }
+
+    @ViewBuilder
+    private func whenAndFolder(_ data: ParsedTaskData, folder: String) -> some View {
         if let when = Format.when(day: data.scheduledDate, time: data.scheduledTime) {
             ChipView(text: when, icon: "clock", color: DesignTokens.Colors.accent, compact: true)
         }
-        if data.durationWasStated {
-            ChipView(text: Format.minutes(data.duration), icon: "hourglass", color: DesignTokens.Colors.warm, compact: true)
+        Text(folder)
+            .font(.system(size: 10.5, design: .rounded))
+            .foregroundStyle(DesignTokens.Colors.textTertiary)
+            .lineLimit(1)
+    }
+
+    // MARK: - Confirmation list
+
+    private var savedList: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(batch) { item in
+                HStack(spacing: 6) {
+                    taskLine(item.data, trailingWhen: hoveredItem != item.id)
+                    if hoveredItem == item.id {
+                        if let person = item.data.people.first {
+                            smallAction(Copy.captureFixSpelling, icon: "textformat.abc") { startSpellFix(item, person: person) }
+                        }
+                        smallAction(Copy.captureEdit, icon: "pencil") { editItem(item) }
+                        smallAction(Copy.captureDrop, icon: "xmark") { dropItem(item) }
+                    }
+                }
+                .contentShape(Rectangle())
+                .onHover { inside in hoveredItem = inside ? item.id : (hoveredItem == item.id ? nil : hoveredItem) }
+            }
+            if batch.count == 1, let only = batch.first, !only.data.people.isEmpty || only.data.durationWasStated {
+                HStack(spacing: 5) {
+                    if only.data.durationWasStated {
+                        ChipView(text: Format.minutes(only.data.duration), icon: "hourglass", color: DesignTokens.Colors.warm, compact: true)
+                    }
+                    ForEach(only.data.people.prefix(2), id: \.self) { person in
+                        ChipView(text: person, icon: "person.fill", color: DesignTokens.Colors.friends, compact: true)
+                    }
+                }
+                .padding(.leading, 12)
+            }
         }
-        ForEach(data.people.prefix(2), id: \.self) { person in
-            ChipView(text: person, icon: "person.fill", color: DesignTokens.Colors.friends, compact: true)
+        .padding(.leading, 32)
+        .transition(.opacity)
+    }
+
+    private var spellFixRow: some View {
+        HStack(spacing: 6) {
+            Text(spellHeard)
+                .font(.system(size: 12, design: .rounded))
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+                .strikethrough(true, color: DesignTokens.Colors.textTertiary)
+            Image(systemName: "arrow.right")
+                .font(.system(size: 9))
+                .foregroundStyle(DesignTokens.Colors.textTertiary)
+            TextField(Copy.captureSpellPlaceholder, text: $spellText)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12, design: .rounded))
+                .focused($spellFocused)
+                .onSubmit(applySpellFix)
+            smallAction(Copy.captureSpellSave, icon: "checkmark") { applySpellFix() }
         }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
+        .padding(.leading, 32)
     }
 
     private func smallAction(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
@@ -244,16 +401,16 @@ struct CaptureView: View {
         .accessibilityLabel(title)
     }
 
-    /// Only chips that say something: folder, a time if there is one, a length
-    /// only if you said one, people. Each opens a small menu to change it.
+    // MARK: - Editable chips (one task)
+
     private func editableChips(_ data: ParsedTaskData) -> some View {
         HStack(spacing: 5) {
             folderChip(data)
-            if data.scheduledDate != nil || data.scheduledTime != nil { whenChip(data) } else { whenAddChip }
+            whenChip(data)
             if data.durationWasStated { durationChip(data) }
             ForEach(data.people, id: \.self) { person in
                 ChipView(text: person, icon: "person.fill", color: DesignTokens.Colors.friends, onRemove: {
-                    edit { data in data.people.removeAll { name in name == person } }
+                    edit { d in d.people.removeAll { name in name == person } }
                 }, compact: true)
             }
             Spacer(minLength: 0)
@@ -266,7 +423,7 @@ struct CaptureView: View {
         let name = data.inferredFolder ?? Folder.inboxName
         return Menu {
             ForEach(folders) { folder in
-                Button(folder.name) { edit { data in data.inferredFolder = folder.name == Folder.inboxName ? nil : folder.name } }
+                Button(folder.name) { edit { d in d.inferredFolder = folder.name == Folder.inboxName ? nil : folder.name } }
             }
         } label: {
             ChipView(text: name, icon: DesignTokens.Colors.folderIcon(name), color: DesignTokens.Colors.folder(name), compact: true)
@@ -277,44 +434,35 @@ struct CaptureView: View {
         .fixedSize()
     }
 
+    /// Shows the time if one was said; otherwise a quiet "Any time" that
+    /// offers Later today / This evening / Tomorrow right where he is.
     private func whenChip(_ data: ParsedTaskData) -> some View {
-        Menu { whenMenuItems } label: {
-            ChipView(text: Format.when(day: data.scheduledDate, time: data.scheduledTime) ?? Copy.captureNoTime,
-                     icon: "clock", color: DesignTokens.Colors.accent, compact: true)
+        let label = Format.when(day: data.scheduledDate, time: data.scheduledTime)
+        return Menu {
+            Button(Copy.pickInAnHour) { setInAnHour() }
+            Button(Copy.pickTodayEvening) { setWhen(dayOffset: 0, hour: 18) }
+            Button(Copy.pickTomorrowMorning) { setWhen(dayOffset: 1, hour: 9) }
+            Button(Copy.pickTomorrow) { setWhen(dayOffset: 1, hour: nil) }
+            Button(Copy.pickThisWeekend) { setWeekend() }
+            Divider()
+            Button(Copy.pickNoTime) { edit { d in d.scheduledDate = nil; d.scheduledTime = nil } }
+        } label: {
+            ChipView(text: label ?? Copy.captureNoTime, icon: "clock",
+                     color: label == nil ? DesignTokens.Colors.textTertiary : DesignTokens.Colors.accent, compact: true)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-    }
-
-    private var whenAddChip: some View {
-        Menu { whenMenuItems } label: {
-            ChipView(text: Copy.captureNoTime, icon: "clock", color: DesignTokens.Colors.textTertiary, compact: true)
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-    }
-
-    @ViewBuilder
-    private var whenMenuItems: some View {
-        Button(Copy.pickTodayEvening) { setWhen(dayOffset: 0, hour: 18) }
-        Button(Copy.pickTomorrowMorning) { setWhen(dayOffset: 1, hour: 9) }
-        Button(Copy.pickTomorrow) { setWhen(dayOffset: 1, hour: nil) }
-        Button(Copy.pickThisWeekend) { setWeekend() }
-        Divider()
-        Button(Copy.pickNoTime) { edit { data in data.scheduledDate = nil; data.scheduledTime = nil } }
     }
 
     private func durationChip(_ data: ParsedTaskData) -> some View {
         Menu {
             ForEach([10, 15, 30, 45, 60, 90, 120], id: \.self) { minutes in
                 Button(Format.minutes(TimeInterval(minutes * 60))) {
-                    edit { data in
-                        data.duration = TimeInterval(minutes * 60)
-                        data.durationWasStated = true
+                    edit { d in
+                        d.duration = TimeInterval(minutes * 60)
+                        d.durationWasStated = true
                     }
                 }
             }
@@ -334,11 +482,16 @@ struct CaptureView: View {
         closeTask?.cancel()
         refineTask?.cancel()
         note = nil
-        inputText = ""
+        noteAction = nil
+        spellFixID = nil
         lastSpoken = ""
+        inputText = ""
+        liveCount = 1
         parsed = nil
+        previews = []
         userEdited = false
         mode = .starting
+        speech.contextualHints = speechHints()
         listenTask = Task { @MainActor in
             let access = await speech.ensureAccess()
             guard !Task.isCancelled else { return }
@@ -353,15 +506,13 @@ struct CaptureView: View {
                     startTyping(note: Copy.captureVoiceMicProblem)
                 }
             case .denied:
-                startTyping(note: Copy.captureVoiceOff)
+                startTyping(note: Copy.captureVoiceOff, action: .openSpeechSettings)
             case .noOnDevice:
                 startTyping(note: Copy.captureVoiceNoOnDevice)
             }
         }
     }
 
-    /// Polls gently (5×/s). Stops after a pause once words were heard, or
-    /// gives up calmly if nothing was heard at all.
     private func watchForSilence() async {
         let started = Date()
         while !Task.isCancelled, mode == .listening {
@@ -383,21 +534,19 @@ struct CaptureView: View {
 
     private func finishListening() async {
         speech.stopRecording()
-        // The recognizer delivers its last words just after the audio ends.
         try? await Task.sleep(nanoseconds: 350_000_000)
         guard !Task.isCancelled, mode == .listening else { return }
-        let text = trimmed(inputText)
-        guard !text.isEmpty else {
+        let heard = trimmed(inputText)
+        guard !heard.isEmpty else {
             startTyping(note: Copy.captureDidntCatch)
             return
         }
         mode = .understanding
-        let quick = parser.quickParse(text)
-        parsed = quick
-        let result = await parser.refine(text, base: quick, timeout: handsFreeModelCap)
-        // Esc / hotkey during "understanding" cancels: nothing is saved.
+        let parts = parser.segments(heard)
+        let bases = parts.map { parser.quickParse($0) }
+        let results = await parser.refineMany(parts, bases: bases, budget: handsFreeModelBudget)
         guard !Task.isCancelled, mode == .understanding else { return }
-        save(result, text: text, edited: false)
+        saveAll(results, parts: parts, heard: heard, spoken: true, edited: false)
     }
 
     private func stopListeningForTyping() {
@@ -407,11 +556,19 @@ struct CaptureView: View {
         startTyping(note: nil)
     }
 
-    private func startTyping(note: String?) {
+    private func startTyping(note: String?, action: NoteAction? = nil) {
         self.note = note
+        self.noteAction = action
         mode = .typing
         inputFocused = true
         scheduleParse(inputText)
+    }
+
+    private func speechHints() -> [String] {
+        var hints = SpellingCorrections.speechHints(SpellingCorrections.load())
+        let people = (try? modelContext.fetch(FetchDescriptor<Person>())) ?? []
+        hints.append(contentsOf: people.map(\.name))
+        return Array(Set(hints)).sorted()
     }
 
     // MARK: - Typing
@@ -422,22 +579,41 @@ struct CaptureView: View {
             listenTask?.cancel()
             listenTask = Task { @MainActor in await finishListening() }
         case .typing:
-            let text = trimmed(inputText)
-            guard !text.isEmpty else { return }
+            let heard = trimmed(inputText)
+            guard !heard.isEmpty else { return }
             refineTask?.cancel()
-            save(parsed ?? parser.quickParse(text), text: text, edited: userEdited)
+            let parts = parser.segments(heard)
+            if parts.count > 1 {
+                let datas = previews.count == parts.count ? previews : parts.map { parser.quickParse($0) }
+                saveAll(datas, parts: parts, heard: heard, spoken: false, edited: false)
+            } else {
+                let text = parts.first ?? heard
+                saveAll([parsed ?? parser.quickParse(text)], parts: [text], heard: heard, spoken: false, edited: userEdited)
+            }
+        case .saved:
+            onDismiss() // Return on an empty confirmation: done.
         default:
             break
         }
     }
 
-    private func scheduleParse(_ text: String) {
+    private func scheduleParse(_ raw: String) {
         refineTask?.cancel()
-        guard !trimmed(text).isEmpty else {
+        guard !trimmed(raw).isEmpty else {
+            parsed = nil
+            previews = []
+            userEdited = false
+            return
+        }
+        let parts = parser.segments(raw)
+        if parts.count > 1 {
+            previews = parts.map { parser.quickParse($0) }
             parsed = nil
             userEdited = false
             return
         }
+        previews = []
+        let text = parts.first ?? raw
         let quick = parser.quickParse(text)
         if !userEdited { parsed = quick } else if var current = parsed {
             current.title = quick.title
@@ -448,7 +624,7 @@ struct CaptureView: View {
             try? await Task.sleep(nanoseconds: 650_000_000)
             guard !Task.isCancelled else { return }
             let refined = await parser.refine(text, base: quick)
-            guard !Task.isCancelled, !userEdited, text == inputText, mode == .typing else { return }
+            guard !Task.isCancelled, !userEdited, raw == inputText, mode == .typing else { return }
             parsed = refined
         }
     }
@@ -466,9 +642,22 @@ struct CaptureView: View {
         let cal = Calendar.current
         let day = cal.date(byAdding: .day, value: dayOffset, to: cal.startOfDay(for: Date())) ?? Date()
         let time = hour.flatMap { h in cal.date(bySettingHour: h, minute: 0, second: 0, of: day) }
-        edit { data in
-            data.scheduledDate = day
-            data.scheduledTime = time
+        edit { d in
+            d.scheduledDate = day
+            d.scheduledTime = time
+        }
+    }
+
+    private func setInAnHour() {
+        let cal = Calendar.current
+        // Next round quarter hour, about an hour from now.
+        let target = Date().addingTimeInterval(3600)
+        let minute = cal.component(.minute, from: target)
+        let rounded = cal.date(byAdding: .minute, value: (15 - minute % 15) % 15, to: target) ?? target
+        let clean = cal.date(bySetting: .second, value: 0, of: rounded) ?? rounded
+        edit { d in
+            d.scheduledTime = clean
+            d.scheduledDate = cal.startOfDay(for: clean)
         }
     }
 
@@ -482,39 +671,56 @@ struct CaptureView: View {
 
     // MARK: - Saving
 
-    private func save(_ data: ParsedTaskData, text: String, edited: Bool) {
+    private func saveAll(_ datas: [ParsedTaskData], parts: [String], heard: String, spoken: Bool, edited: Bool) {
         if speech.isRecording { speech.cancel() }
-        if let old = replacingTaskID {
-            deleteTask(id: old)
-            replacingTaskID = nil
+        for id in replacingTaskIDs { deleteTask(id: id) }
+        replacingTaskIDs = []
+
+        var newIDs: [UUID] = []
+        for (i, data) in datas.enumerated() {
+            let segment = i < parts.count ? parts[i] : heard
+            let task = TaskItem(
+                title: data.title.isEmpty ? segment : data.title,
+                rawInput: segment,
+                scheduledDate: data.scheduledDate,
+                scheduledTime: data.scheduledTime,
+                duration: data.duration,
+                inferredFolder: data.inferredFolder
+            )
+            task.durationWasStated = data.durationWasStated
+            task.parsedBy = data.source.rawValue
+            task.userEditedFields = edited
+            modelContext.insert(task)
+            attachPeople(data.people, to: task, from: segment)
+            NotificationService.shared.scheduleReminders(for: task)
+            newIDs.append(task.id)
+            batch.append(SavedItem(id: task.id, data: data, segment: segment))
+
+            // AI never blocks saving: finish in the background if it wasn't done.
+            if !edited, data.source != .onDevice, parser.status.isAvailable, ParserService.looksLatin(segment) {
+                refineSavedTask(task, text: segment, base: data)
+            }
         }
 
-        let task = TaskItem(
-            title: data.title.isEmpty ? text : data.title,
-            rawInput: text,
-            scheduledDate: data.scheduledDate,
-            scheduledTime: data.scheduledTime,
-            duration: data.duration,
-            inferredFolder: data.inferredFolder
+        let record = CaptureRecord(
+            heardText: heard,
+            text: parser.corrected(heard),
+            spoken: spoken,
+            languageCode: spoken ? speech.locale.identifier : "",
+            taskIDs: newIDs
         )
-        task.durationWasStated = data.durationWasStated
-        task.parsedBy = data.source.rawValue
-        task.userEditedFields = edited
-        modelContext.insert(task)
-        attachPeople(data.people, to: task, from: text)
+        modelContext.insert(record)
+        recordIDs.append(record.id)
         try? modelContext.save()
-        NotificationService.shared.scheduleReminders(for: task)
 
-        // AI never blocks saving: if the model wasn't done, finish in the background.
-        if !edited, data.source != .onDevice, parser.status.isAvailable {
-            refineSavedTask(task, text: text, base: data)
-        }
-
-        saved = data
-        savedTaskID = task.id
-        savedText = text
         note = nil
+        noteAction = nil
+        previews = []
+        parsed = nil
+        userEdited = false
         mode = .saved
+        inputText = ""
+        inputFocused = true
         scheduleAutoClose(after: confirmationSeconds)
     }
 
@@ -522,38 +728,113 @@ struct CaptureView: View {
         closeTask?.cancel()
         closeTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-            guard !Task.isCancelled, mode == .saved, !hovering else { return }
+            guard !Task.isCancelled, mode == .saved, !hovering, spellFixID == nil, inputText.isEmpty else { return }
             onDismiss()
         }
     }
 
-    /// "Say again" / "Edit": the next save replaces the one just made.
-    private func redo(listening: Bool) {
+    private func editItem(_ item: SavedItem) {
         closeTask?.cancel()
-        replacingTaskID = savedTaskID
-        saved = nil
-        if listening {
-            beginListening()
-        } else {
-            inputText = savedText
-            userEdited = false
-            startTyping(note: nil)
-        }
+        batch.removeAll { $0.id == item.id }
+        replacingTaskIDs.append(item.id)
+        inputText = item.segment
+        userEdited = false
+        startTyping(note: nil)
     }
 
-    private func undo() {
+    private func dropItem(_ item: SavedItem) {
+        deleteTask(id: item.id)
+        batch.removeAll { $0.id == item.id }
+        if batch.isEmpty { onDismiss() } else { scheduleAutoClose(after: confirmationSeconds) }
+    }
+
+    private func undoAll() {
         closeTask?.cancel()
-        if let id = savedTaskID { deleteTask(id: id) }
-        savedTaskID = nil
+        for item in batch { deleteTask(id: item.id) }
+        batch = []
+        for id in recordIDs {
+            let descriptor = FetchDescriptor<CaptureRecord>(predicate: #Predicate { $0.id == id })
+            if let record = try? modelContext.fetch(descriptor).first { modelContext.delete(record) }
+        }
+        recordIDs = []
+        try? modelContext.save()
         onDismiss()
     }
 
     private func deleteTask(id: UUID) {
         let descriptor = FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == id })
-        guard let task = try? modelContext.fetch(descriptor).first else { return }
-        NotificationService.shared.cancelReminders(for: task)
-        modelContext.delete(task)
+        if let task = try? modelContext.fetch(descriptor).first {
+            NotificationService.shared.cancelReminders(for: task)
+            modelContext.delete(task)
+        }
+        // Keep this session's history honest.
+        for recordID in recordIDs {
+            let rd = FetchDescriptor<CaptureRecord>(predicate: #Predicate { $0.id == recordID })
+            if let record = try? modelContext.fetch(rd).first, record.taskIDs.contains(id) {
+                record.taskIDs = record.taskIDs.filter { $0 != id }
+            }
+        }
         try? modelContext.save()
+    }
+
+    // MARK: - Spelled your way
+
+    private func startSpellFix(_ item: SavedItem, person: String) {
+        closeTask?.cancel()
+        spellFixID = item.id
+        spellHeard = person
+        spellText = person
+        DispatchQueue.main.async { spellFocused = true }
+    }
+
+    /// Saves "heard → written" for next time and fixes this task now.
+    /// Word by word when the word count matches ("Mala" → "Malla"), so the
+    /// correction also helps other names; the whole phrase otherwise.
+    private func applySpellFix() {
+        guard let id = spellFixID else { return }
+        let written = spellText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let heard = spellHeard
+        spellFixID = nil
+        guard !written.isEmpty, written != heard else { scheduleAutoClose(after: confirmationSeconds); return }
+
+        let hw = heard.split(separator: " ").map(String.init)
+        let ww = written.split(separator: " ").map(String.init)
+        var pairs: [SpellingCorrection] = []
+        if hw.count == ww.count {
+            for (h, w) in zip(hw, ww) where h != w { pairs.append(SpellingCorrection(heard: h, written: w)) }
+        } else {
+            pairs.append(SpellingCorrection(heard: heard, written: written))
+        }
+        for pair in pairs { SpellingCorrections.add(heard: pair.heard, written: pair.written) }
+
+        let descriptor = FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == id })
+        if let task = try? modelContext.fetch(descriptor).first {
+            task.title = SpellingCorrections.apply(pairs, to: task.title)
+            task.rawInput = SpellingCorrections.apply(pairs, to: task.rawInput)
+            for person in task.people {
+                person.name = SpellingCorrections.apply(pairs, to: person.name)
+            }
+            try? modelContext.save()
+        }
+        if let index = batch.firstIndex(where: { $0.id == id }) {
+            batch[index].data.title = SpellingCorrections.apply(pairs, to: batch[index].data.title)
+            batch[index].data.people = batch[index].data.people.map { SpellingCorrections.apply(pairs, to: $0) }
+            batch[index].segment = SpellingCorrections.apply(pairs, to: batch[index].segment)
+        }
+        inputFocused = true
+        scheduleAutoClose(after: confirmationSeconds)
+    }
+
+    // MARK: - Esc / teardown
+
+    private func escape() {
+        if spellFixID != nil {
+            spellFixID = nil
+            inputFocused = true
+            scheduleAutoClose(after: confirmationSeconds)
+            return
+        }
+        cancelAndClose()
     }
 
     private func cancelAndClose() {
@@ -584,8 +865,7 @@ struct CaptureView: View {
     }
 
     /// Runs after the panel may be gone; uses the shared container directly.
-    /// Never touches the duration (the model doesn't get to invent one) and
-    /// only adds people that are written in the input.
+    /// Never touches the duration and only adds people written in the input.
     private func refineSavedTask(_ task: TaskItem, text: String, base: ParsedTaskData) {
         let taskID = task.id
         let parser = self.parser
@@ -603,10 +883,15 @@ struct CaptureView: View {
             }
             saved.parsedBy = ParseSource.onDevice.rawValue
             let known = Set(saved.people.map { $0.name.lowercased() })
+            let existing = (try? context.fetch(FetchDescriptor<Person>())) ?? []
             for name in refined.people where !known.contains(name.lowercased()) {
-                let person = Person(name: name, extractedFrom: text)
-                context.insert(person)
-                saved.people.append(person)
+                if let match = existing.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
+                    saved.people.append(match)
+                } else {
+                    let person = Person(name: name, extractedFrom: text)
+                    context.insert(person)
+                    saved.people.append(person)
+                }
             }
             try? context.save()
             NotificationService.shared.scheduleReminders(for: saved)

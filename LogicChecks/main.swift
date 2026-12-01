@@ -66,6 +66,50 @@ check(TextRules.cleanName("Email") == nil, "bare verb is not a name")
 check(TextRules.heuristicNames(in: "Email Ashish about it") == ["Ashish"], "capital verb heuristic: \(TextRules.heuristicNames(in: "Email Ashish about it"))")
 check(TextRules.spellingInInput("al", input: "alright then") == nil, "whole-word match only")
 
+// Multi-task split (one stretch, several tasks)
+let one1 = "Email Ashish Malla saying that he is a good boy"
+check(TaskSplitter.split(one1) == [one1], "example 1 stays one task")
+let one2 = "Ask why Prem is not responding to me"
+check(TaskSplitter.split(one2) == [one2], "example 2 stays one task")
+check(TaskSplitter.split("Email Ashish and tell him he is a good boy").count == 1, "plain 'and' inside one ask stays one")
+let two = TaskSplitter.split("Email Ashish Malla saying he is a good boy and then ask why Prem is not responding to me")
+check(two == ["Email Ashish Malla saying he is a good boy", "ask why Prem is not responding to me"], "and then -> two: \(two)")
+let three = TaskSplitter.split("Call mom, also finish the SORM assignment by Friday, and text Prem I am free tomorrow")
+check(three == ["Call mom", "finish the SORM assignment by Friday", "text Prem I am free tomorrow"], "three: \(three)")
+if three.count == 3 {
+    check(!TextRules.mentionsTime(three[0]) && TextRules.heuristicNames(in: three[0]).isEmpty, "call mom: no time, no people")
+    check(TextRules.hasDayWords(three[1]) && TextRules.classifyFolder(three[1], folders: FolderSeed.all) == "University", "SORM: Friday + University")
+    check(TextRules.uniqueNames(TextRules.heuristicNames(in: three[2]), input: three[2]) == ["Prem"], "text Prem: Prem only")
+    check(TextRules.statedDuration(in: three.joined(separator: " ")) == nil, "no duration stated in any")
+}
+check(TaskSplitter.split("1. call mom\n2. buy milk\n3. text Prem").count == 3, "numbered lines")
+check(TaskSplitter.split("1. call mom 2. buy milk").count == 2, "inline numbered")
+check(TaskSplitter.split("meet Riya at 2. 3 pens needed").count == 1, "numbers that aren't a list")
+check(TaskSplitter.split("Call mom. Buy milk on the way home.").count == 2, "two sentences, two actions")
+check(TaskSplitter.split("Call mom. She wants the recipe.").count == 1, "second sentence without an action stays")
+check(TaskSplitter.split("call mom also finish the essay").count == 2, "bare also between actions")
+check(TaskSplitter.split("Tell Prem I also need the notes").count == 1, "also inside an ask stays")
+check(TaskSplitter.split("buy milk and then").count == 1, "dangling marker is not a task")
+check(TaskSplitter.split("Pick up groceries, then call dad").count == 2, ", then + verb")
+check(TaskSplitter.split("Meet Riya, then the deck").count == 1, ", then without a verb stays")
+// Other languages: explicit markers only, words kept as said
+let hi = TaskSplitter.split("माँ को फ़ोन करना है और फिर प्रेम को मैसेज भेजना है")
+check(hi == ["माँ को फ़ोन करना है", "प्रेम को मैसेज भेजना है"], "Hindi और फिर: \(hi)")
+check(TaskSplitter.split("माँ को फ़ोन करना है और प्रेम से पूछना है").count == 1, "Hindi plain और stays one")
+let te = TaskSplitter.split("అమ్మకు కాల్ చేయాలి ఆ తర్వాత ప్రేమ్‌కు మెసేజ్ పంపాలి")
+check(te.count == 2, "Telugu ఆ తర్వాత: \(te)")
+
+// Spelled your way
+let fixes = [SpellingCorrection(heard: "Mala", written: "Malla")]
+check(SpellingCorrections.apply(fixes, to: "Email Ashish Mala saying hi") == "Email Ashish Malla saying hi", "Mala -> Malla")
+check(SpellingCorrections.apply([], to: "Email Ashish Mala") == "Email Ashish Mala", "no list: keep his words")
+check(SpellingCorrections.apply(fixes, to: "Email Ashish Malla") == "Email Ashish Malla", "already right: untouched")
+check(SpellingCorrections.apply(fixes, to: "Call Prem about Malaysia trip") == "Call Prem about Malaysia trip", "never rewrites other words")
+check(SpellingCorrections.apply([SpellingCorrection(heard: "sorm", written: "SORM")], to: "finish sorm deck") == "finish SORM deck", "jargon")
+check(SpellingCorrections.apply([SpellingCorrection(heard: "Ashish Mala", written: "Ashish Malla"), SpellingCorrection(heard: "Mala", written: "Mallah")], to: "Ashish  Mala and Mala") == "Ashish Malla and Mallah", "longer phrase first")
+let fixedNames = TextRules.uniqueNames(TextRules.heuristicNames(in: SpellingCorrections.apply(fixes, to: "Email Ashish Mala")), input: SpellingCorrections.apply(fixes, to: "Email Ashish Mala"))
+check(fixedNames == ["Ashish Malla"], "corrected name flows into people: \(fixedNames)")
+
 // Format
 check(Format.minutes(3900) == "1h 5m", "format 1h 5m")
 check(Format.minutes(1800) == "30m", "format 30m")
@@ -92,5 +136,18 @@ check(r.observations.contains { $0.kind == .comeback }, "comeback observation")
 let banned = ["lazy","wasted","failed","behind","overdue","should","streak","unproductive"]
 let allText = r.observations.map(\.text).joined(separator: " ").lowercased()
 check(!banned.contains { allText.contains($0) }, "no guilt words in observations")
+// Capture stats (Patterns): real counts only
+let cnow = cal.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 20))!
+let ev = [
+    CaptureEvent(date: cnow.addingTimeInterval(-3600), spoken: true, taskCount: 3),
+    CaptureEvent(date: cnow.addingTimeInterval(-7200), spoken: false, taskCount: 1),
+    CaptureEvent(date: cnow.addingTimeInterval(-3 * 86400), spoken: true, taskCount: 1),
+    CaptureEvent(date: cnow.addingTimeInterval(-40 * 86400), spoken: false, taskCount: 2)
+]
+let cs = CaptureStats.make(ev, rangeDays: 7, now: cnow, calendar: cal)
+check(cs.captures == 3 && cs.tasks == 5 && cs.spoken == 2 && cs.typed == 1 && cs.daysWithCaptures == 2, "capture stats 7 days: \(cs)")
+check(cs.daily.count == 84 && cs.daily.last == 2 && cs.daily.reduce(0, +) == 4, "grid has every real capture, nothing else")
+check(CaptureStats.make([], rangeDays: 7, now: cnow, calendar: cal).captures == 0, "no records, no numbers")
+
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

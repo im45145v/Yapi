@@ -179,3 +179,100 @@ passes (now includes his two runtime examples).
 - Closing a launch-restored main window (0.2 s / 0.8 s checks).
 - New SwiftData attribute `durationWasStated` (has a default, so lightweight
   migration is expected).
+
+## Multi-task, spelled your way, UX pass (2 Dec 2026, ~00:10 IST)
+
+Ashish: "think from ux designer … add more features … sometimes i might tell
+multiple tasks or things in same stretch". Then (after looking at another
+dictation app): spelling list, local capture counts, searchable history,
+languages. Built and run on his Mac (Debug, ad-hoc signed, sandboxed).
+
+### Several tasks in one stretch (`TaskSplitter`)
+- Splits only at clear boundaries: new lines, numbered/bulleted lists (must
+  count 1, 2, 3), "and then" / "after that" / "and also", ", also|then|next|
+  plus|and" + an action verb, a bare "also" between two actions, a new
+  sentence that starts with its own action. Hindi "और फिर" / "उसके बाद" and
+  Telugu "ఆ తర్వాత" are explicit markers too.
+- Never splits a plain "and" inside one ask. Any part under two words joins
+  its neighbour; if that leaves one part, it is one task. Unsure = one task.
+- Each part is parsed on its own (folder, time, people), with all the
+  grounded rules (no names from verbs, input spelling, no invented duration).
+- Typing: the bar shows "3 tasks" and a short preview list as you type.
+  Listening: the "N tasks" badge appears live. Hands-free still saves with
+  no click (model budget 3.5 s for all parts together; the rest keep rules).
+- Confirmation: "Saved 3. Type to add more, or esc" with one line per task
+  (folder dot, title, time only if said, folder name). Hover a line: fix
+  spelling (if it has a person), edit, remove. Undo all and Say more at the
+  right. Fades after 4 s, stays while the pointer is over it.
+- Keep going: typing on the confirmation starts the next line in the same
+  stretch; the list grows. Return on an empty confirmation closes it.
+
+### Spelled your way (`SpellingCorrections`)
+- Local list of "heard as → spell it" pairs (UserDefaults, this Mac only).
+  Applied to the capture text before parsing, whole words only, longer
+  phrases first. Words not in the list are never touched.
+- Add from Settings → Spelled your way, or from the confirmation (hover a
+  task with a person → "Aa" → type the right spelling). Word-by-word when the
+  word count matches, so "Mala → Malla" helps every "Mala" after.
+- The list (plus known people) is passed to the recognizer as
+  `contextualStrings`, so on-device speech leans toward those spellings.
+- Not seeded: Yapi does not know anyone's name until it is added.
+
+### Capture history and counts (`CaptureRecord`)
+- Every capture stretch is kept: what was heard, the corrected text, spoken
+  or typed, language, and how many tasks came out. New SwiftData model.
+- Journal → Captures: searchable list by day (heard and corrected text).
+- Patterns → "How you capture": captures, tasks, spoken, typed, days with
+  captures, and a 12-week grid. Shown only when Patterns is turned on, uses
+  only CaptureRecords (counting from the first one), never other apps.
+- Menu bar shows a quiet "N captured today" when there are some.
+- Export includes captures and the spelling list; Delete all clears both.
+
+### Languages
+- Settings → Voice → Capture language: lists only locales this Mac can
+  transcribe on-device (`supportsOnDeviceRecognition`). Never a server.
+  On Ashish's Mac today that is 5 English locales (en-IN, en-US, en-ID,
+  en-PH, en-SA). Hindi is supported by Apple but not downloaded there;
+  Telugu is not offered by SFSpeechRecognizer at all. No auto-detect: the
+  on-device API doesn't offer it, so it is a setting.
+- Non-Latin text is never sent to the on-device model (so it can't invent an
+  English title); his words are kept, split on explicit markers/lists.
+
+### UX pass
+- Esc and typing: the bar now activates Yapi (`NSApp.activate()`), becomes
+  key, and a local key monitor routes Esc to the bar (closes the spelling row
+  first, else closes and cancels anything unsaved). Verified in-process.
+- SwiftUI was creating the main Window for every `yapi://` link (then our
+  sweep closed it). `.handlesExternalEvents(matching:)` on the Window stops
+  that; no "closing unrequested window" lines appear any more.
+- `yapi://type?text=…` opens the bar prefilled (Shortcuts-friendly).
+- Menu bar Now/Next: hover a line for Done and Later (15 min, an hour, this
+  evening, tomorrow) without opening Today. "Nice. One less thing." for 2.5 s.
+  With nothing timed, it offers the newest any-time task for today.
+- When-chip in the bar offers "In an hour" / "This evening" / "Tomorrow
+  morning" right where he is. Today's context menu gains "Later this evening".
+  Hovering a task in Today or the menu bar shows "You said: …".
+- Voice-off note has an "Open Settings" link to Privacy → Speech Recognition.
+- Relationship words (mom, dad, sister…) are folders, never people.
+
+### Runtime evidence (MacBook Air, macOS 27.0.1, build 13)
+- Launch: 0 Yapi windows. `yapi://type`: one 420 × 48 window, layer 3.
+- Typing (in-process key events): bar grows to 72 (one task + chips) with
+  the top edge fixed at the same place.
+- Three-task line: preview and confirmation both 420 × 114.
+- Esc closes the bar (window count 0). Undo all removes the tasks and the
+  capture record (store back to his 4 tasks).
+- Synthetic CGEvents from the shell can't reach any app here
+  (`CGPreflightPostEventAccess() == false`), which is why earlier posted
+  Esc/hotkey tests "failed". Debug builds have `yapi://debug-type?text=`,
+  `debug-return`, `debug-esc`, `debug-undo`, `debug-state`,
+  `debug-delete-last-capture` to test in-process. Release builds don't.
+
+### Not verified at runtime
+- Microphone / hands-free listening, the live "N tasks" badge, contextual
+  strings, any non-English capture (no on-device Hindi on this Mac).
+- Hover actions (fix spelling, edit, remove) and the spelling row: needs a
+  pointer. Logic is covered by LogicChecks; the UI path is untested.
+- Menu bar window, Settings, Journal → Captures, Patterns card: compiled, not
+  opened (opening needs a click; the main window never opens by itself).
+- Real ⌘⇧Space / Esc from the keyboard (only in-process events were used).

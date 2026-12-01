@@ -12,6 +12,12 @@ struct SettingsView: View {
     @AppStorage(ParserService.onDeviceEnabledKey) private var onDeviceEnabled = true
     @AppStorage(CompanionService.enabledKey) private var showPet = true
     @AppStorage(AppDelegate.listenOnHotkeyKey) private var listenOnHotkey = true
+    @AppStorage(SpeechService.languageKey) private var captureLanguage = ""
+    @State private var voiceLanguages: [Locale] = []
+    @State private var languagesLoaded = false
+    @State private var corrections: [SpellingCorrection] = SpellingCorrections.load()
+    @State private var newHeard = ""
+    @State private var newWritten = ""
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var showingDeleteAlert = false
     @State private var exportURL: URL?
@@ -44,6 +50,55 @@ struct SettingsView: View {
                 Text(Copy.settingsRemindersHint)
                     .font(DesignTokens.Typography.caption)
                     .foregroundStyle(DesignTokens.Colors.textSecondary)
+            }
+
+            Section(Copy.settingsVoice) {
+                Picker(Copy.settingsVoiceLanguage, selection: $captureLanguage) {
+                    Text(String(format: Copy.settingsVoiceSameAsMac, SpeechService.displayName(Locale.current))).tag("")
+                    ForEach(voiceLanguages, id: \.identifier) { locale in
+                        Text(SpeechService.displayName(locale)).tag(locale.identifier)
+                    }
+                }
+                Text(languagesLoaded && voiceLanguages.isEmpty ? Copy.settingsVoiceNoneOnDevice : Copy.settingsVoiceLanguageHelp)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+            }
+
+            Section(Copy.settingsSpelling) {
+                Text(Copy.settingsSpellingHelp)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                ForEach(corrections) { item in
+                    HStack {
+                        Text(item.heard)
+                            .foregroundStyle(DesignTokens.Colors.textSecondary)
+                            .strikethrough(true, color: DesignTokens.Colors.textTertiary)
+                        Image(systemName: "arrow.right")
+                            .font(.system(size: 10))
+                            .foregroundStyle(DesignTokens.Colors.textTertiary)
+                        Text(item.written)
+                        Spacer()
+                        Button {
+                            corrections.removeAll { $0.id == item.id }
+                            SpellingCorrections.save(corrections)
+                        } label: {
+                            Image(systemName: "minus.circle")
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                        .help(Copy.settingsSpellingRemove)
+                    }
+                }
+                HStack {
+                    TextField(Copy.settingsSpellingHeard, text: $newHeard)
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 10))
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    TextField(Copy.settingsSpellingWritten, text: $newWritten)
+                        .onSubmit(addCorrection)
+                    Button(Copy.settingsSpellingAdd, action: addCorrection)
+                        .disabled(newHeard.trimmingCharacters(in: .whitespaces).isEmpty || newWritten.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
             }
 
             Section(Copy.settingsParser) {
@@ -111,6 +166,15 @@ struct SettingsView: View {
         .onAppear {
             parser.refreshStatus()
             notifications.refresh()
+            corrections = SpellingCorrections.load()
+            // Checking each language takes a moment; keep Settings responsive.
+            Task.detached(priority: .utility) {
+                let found = SpeechService.onDeviceLanguages()
+                await MainActor.run {
+                    voiceLanguages = found
+                    languagesLoaded = true
+                }
+            }
         }
         .alert(Copy.settingsDeleteConfirm, isPresented: $showingDeleteAlert) {
             Button(Copy.cancel, role: .cancel) {}
@@ -118,6 +182,16 @@ struct SettingsView: View {
         } message: {
             Text(Copy.settingsDeleteMessage)
         }
+    }
+
+    private func addCorrection() {
+        let heard = newHeard.trimmingCharacters(in: .whitespacesAndNewlines)
+        let written = newWritten.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !heard.isEmpty, !written.isEmpty else { return }
+        SpellingCorrections.add(heard: heard, written: written)
+        corrections = SpellingCorrections.load()
+        newHeard = ""
+        newWritten = ""
     }
 
     private func setLaunchAtLogin(_ enabled: Bool) {

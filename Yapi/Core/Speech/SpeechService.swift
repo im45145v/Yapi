@@ -38,10 +38,49 @@ final class SpeechService: NSObject, ObservableObject {
     private(set) var recordingStartedAt: Date?
     private let speechRecognizer: SFSpeechRecognizer?
 
+    /// Words to bias recognition toward (his spellings, known people).
+    var contextualHints: [String] = []
+    /// The language this service listens in.
+    let locale: Locale
+
     override init() {
-        self.speechRecognizer = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
+        let locale = Self.captureLocale()
+        self.locale = locale
+        self.speechRecognizer = SFSpeechRecognizer(locale: locale) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
         super.init()
         refreshAvailability()
+    }
+
+    // MARK: - Language
+
+    /// Settings key. Empty means "same as this Mac".
+    static let languageKey = "yapi.capture.language"
+
+    static func captureLocale() -> Locale {
+        let id = UserDefaults.standard.string(forKey: languageKey) ?? ""
+        return id.isEmpty ? Locale.current : Locale(identifier: id)
+    }
+
+    /// Languages this Mac can transcribe without a server. English, Hindi and
+    /// Telugu first when present, then the rest by name. Checked live: the
+    /// list depends on what macOS has downloaded.
+    static func onDeviceLanguages() -> [Locale] {
+        let preferred = ["en", "hi", "te"]
+        let locales = SFSpeechRecognizer.supportedLocales().filter { locale in
+            SFSpeechRecognizer(locale: locale)?.supportsOnDeviceRecognition == true
+        }
+        func rank(_ l: Locale) -> Int {
+            let code = l.language.languageCode?.identifier ?? ""
+            return preferred.firstIndex(of: code) ?? preferred.count
+        }
+        return locales.sorted { a, b in
+            if rank(a) != rank(b) { return rank(a) < rank(b) }
+            return displayName(a) < displayName(b)
+        }
+    }
+
+    static func displayName(_ locale: Locale) -> String {
+        Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier
     }
 
     // MARK: - Permissions
@@ -166,6 +205,7 @@ final class SpeechService: NSObject, ObservableObject {
         request.shouldReportPartialResults = true
         request.requiresOnDeviceRecognition = true
         request.addsPunctuation = true
+        if !contextualHints.isEmpty { request.contextualStrings = Array(contextualHints.prefix(100)) }
         return request
     }
 
