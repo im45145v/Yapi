@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UsageTracker.shared.configure(container: container)
         try? RankingService().autoRestStaleTasks(in: ModelContext(container))
         NotificationService.shared.refresh()
+        MainActor.assumeIsolated { HabitReminderScheduler.shared.start() }
         let names = [
             NSWindow.didBecomeMainNotification,
             NSWindow.didBecomeKeyNotification,
@@ -288,6 +289,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
+        // Easy to leave: clicking anywhere else closes the bar (no question).
+        // A short grace period ignores focus blips, and a system permission
+        // prompt (CaptureBarState.holdOpen) doesn't count as leaving.
+        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak panel] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                guard let panel, panel.isVisible, !panel.isKeyWindow, !CaptureBarState.holdOpen else { return }
+                // A menu from a chip is tracking: the bar is still in use.
+                if panel.attachedSheet != nil { return }
+                ylog("Yapi: capture panel lost focus, closing")
+                panel.close()
+            }
+        }
         return panel
     }
 
@@ -338,6 +351,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 openMainWindow(section: .journal)
             case "patterns":
                 openMainWindow(section: .patterns)
+            case "calendar":
+                openMainWindow(section: .calendar)
             #if DEBUG
             // Debug builds only: feed keys to the bar in-process, so typing and
             // Esc can be checked without Accessibility permission for a tool.

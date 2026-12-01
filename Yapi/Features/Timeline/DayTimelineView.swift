@@ -2,6 +2,8 @@ import SwiftUI
 import SwiftData
 
 /// One vertical day, with a clear Now line. No calendar grid, no red.
+/// Shows today by default, or the day picked in Calendar (appState.viewingDay).
+/// Habits sit apart from tasks (green dashed, repeat mark); timed ones join the river.
 /// Named `DayTimelineView` so it never shadows SwiftUI's own `TimelineView`.
 struct DayTimelineView: View {
     @Environment(\.modelContext) private var modelContext
@@ -15,67 +17,137 @@ struct DayTimelineView: View {
            sort: \TaskItem.completedAt, order: .reverse)
     private var doneTasks: [TaskItem]
 
+    @Query(sort: \Habit.createdAt) private var habits: [Habit]
+
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             content(now: context.date)
         }
     }
 
+    /// A task or a timed habit, in time order on the river.
+    private enum RiverItem: Identifiable {
+        case task(TaskItem, overlaps: Bool)
+        case habit(Habit, at: Date)
+
+        var id: String {
+            switch self {
+            case .task(let t, _): return "t-" + t.id.uuidString
+            case .habit(let h, _): return "h-" + h.id.uuidString
+            }
+        }
+        var start: Date {
+            switch self {
+            case .task(let t, _): return t.scheduledTime ?? .distantPast
+            case .habit(_, let at): return at
+            }
+        }
+        var end: Date {
+            switch self {
+            case .task(let t, _): return t.endTime ?? start
+            case .habit(_, let at): return at.addingTimeInterval(15 * 60)
+            }
+        }
+    }
+
     private func content(now: Date) -> some View {
-        let timedToday = openTasks.filter { $0.scheduledTime != nil && $0.isOn(day: now) }
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: now)
+        let day = appState.viewingDay.map { cal.startOfDay(for: $0) } ?? today
+        let isToday = day == today
+
+        let timedTasks = openTasks.filter { $0.scheduledTime != nil && $0.isOn(day: day) }
             .sorted { ($0.scheduledTime ?? now) < ($1.scheduledTime ?? now) }
-        let earlier = timedToday.filter { ($0.endTime ?? now) <= now }
-        let later = timedToday.filter { ($0.endTime ?? now) > now }
+        // Overlaps stay readable: a later block that starts before the one
+        // above ends is nudged in and says so, instead of hiding behind it.
+        var items: [RiverItem] = []
+        var latestEnd: Date?
+        for task in timedTasks {
+            let start = task.scheduledTime ?? now
+            let overlaps = latestEnd.map { start < $0 } ?? false
+            items.append(.task(task, overlaps: overlaps))
+            let end = task.endTime ?? start
+            latestEnd = max(latestEnd ?? end, end)
+        }
+        let todaysHabits = habits.filter { $0.occurs(on: day) }
+        for habit in todaysHabits {
+            if let at = habit.recurrence.time(on: day) { items.append(.habit(habit, at: at)) }
+        }
+        items.sort { $0.start < $1.start }
+        let anyTimeHabits = todaysHabits.filter { $0.recurrence.time(on: day) == nil }
+            .sorted { ($0.recurrence.placementHour ?? 99) < ($1.recurrence.placementHour ?? 99) }
+
+        let earlier: [RiverItem] = isToday ? items.filter { $0.end <= now } : (day < today ? items : [])
+        let later: [RiverItem] = isToday ? items.filter { $0.end > now } : (day > today ? items : [])
+
         // Untimed tasks are never invisible: today's plus anything captured
         // today without a day sit in "Any time today".
-        let capturedToday: (TaskItem) -> Bool = { Calendar.current.isDate($0.createdAt, inSameDayAs: now) }
-        let anyTimeToday = openTasks.filter { $0.scheduledTime == nil && ($0.isOn(day: now) || ($0.day == nil && capturedToday($0))) }
-            .sorted { $0.createdAt > $1.createdAt }
-        let slipped = openTasks.filter { task in
-            guard let day = task.day else { return false }
-            return day < Calendar.current.startOfDay(for: now)
+        let capturedToday: (TaskItem) -> Bool = { cal.isDate($0.createdAt, inSameDayAs: now) }
+        let anyTime = openTasks.filter { task in
+            task.scheduledTime == nil && (task.isOn(day: day) || (isToday && task.day == nil && capturedToday(task)))
         }
-        let upcoming = openTasks.filter { task in
-            guard let day = task.day else { return false }
-            return day > Calendar.current.startOfDay(for: now)
-        }
-        let someday = openTasks.filter { $0.day == nil && !capturedToday($0) }
-        let doneToday = doneTasks.filter { task in
+        .sorted { $0.createdAt > $1.createdAt }
+        let slipped = isToday ? openTasks.filter { task in
+            guard let d = task.day else { return false }
+            return d < today
+        } : []
+        let upcoming = isToday ? openTasks.filter { task in
+            guard let d = task.day else { return false }
+            return d > today
+        } : []
+        let someday = isToday ? openTasks.filter { $0.day == nil && !capturedToday($0) } : []
+        let doneThatDay = doneTasks.filter { task in
             guard let at = task.completedAt else { return false }
-            return Calendar.current.isDate(at, inSameDayAs: now)
+            return cal.isDate(at, inSameDayAs: day)
         }
+        let nothing = items.isEmpty && anyTime.isEmpty && anyTimeHabits.isEmpty && doneThatDay.isEmpty
 
         return ScrollView {
             VStack(alignment: .leading, spacing: DesignTokens.Spacing.lg) {
-                if appState.showingReturnCard {
+                if appState.showingReturnCard && isToday {
                     ReturnCardView(onDismiss: {
                         withAnimation(DesignTokens.Animation.gentle) { appState.showingReturnCard = false }
                     })
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
 
-                header(now: now)
+                header(now: now, day: day, isToday: isToday)
+
+                if !anyTimeHabits.isEmpty {
+                    VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+                        SectionHeader(title: isToday ? Copy.habitsToday : Copy.habitsTitle, subtitle: Copy.timelineHabitsHint)
+                        FlowLayout(spacing: DesignTokens.Spacing.sm) {
+                            ForEach(anyTimeHabits) { habit in
+                                HabitPebble(habit: habit, day: day)
+                            }
+                        }
+                    }
+                }
 
                 // The river
                 VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-                    ForEach(earlier) { task in
-                        TimelineTaskRow(task: task, now: now)
+                    ForEach(earlier) { item in riverRow(item, day: day, now: now) }
+                    if isToday {
+                        NowLineView(now: now)
                     }
-                    NowLineView(now: now)
-                    if later.isEmpty && earlier.isEmpty {
+                    if items.isEmpty && isToday {
                         Text(Copy.timelineNoTimed)
                             .font(DesignTokens.Typography.callout)
                             .foregroundStyle(DesignTokens.Colors.textSecondary)
                             .padding(.leading, 74)
                             .padding(.vertical, DesignTokens.Spacing.sm)
                     }
-                    ForEach(later) { task in
-                        TimelineTaskRow(task: task, now: now)
-                    }
+                    ForEach(later) { item in riverRow(item, day: day, now: now) }
                 }
 
-                if !anyTimeToday.isEmpty || !slipped.isEmpty {
-                    pebbleSection(title: Copy.timelineAnyTime, subtitle: slipped.isEmpty ? nil : Copy.timelineSlippedNote, tasks: slipped + anyTimeToday)
+                if !isToday && nothing {
+                    CalmEmptyState(icon: "leaf", title: Copy.timelineDayEmpty)
+                }
+
+                if !anyTime.isEmpty || !slipped.isEmpty {
+                    pebbleSection(title: isToday ? Copy.timelineAnyTime : Copy.calendarAnyTime,
+                                  subtitle: slipped.isEmpty ? nil : Copy.timelineSlippedNote,
+                                  tasks: slipped + anyTime)
                 }
                 if !upcoming.isEmpty {
                     upcomingSection(upcoming)
@@ -83,8 +155,8 @@ struct DayTimelineView: View {
                 if !someday.isEmpty {
                     pebbleSection(title: Copy.timelineSomeday, subtitle: nil, tasks: someday)
                 }
-                if !doneToday.isEmpty {
-                    doneSection(doneToday)
+                if !doneThatDay.isEmpty {
+                    doneSection(doneThatDay, title: isToday ? Copy.timelineDoneToday : Copy.timelineDoneThatDay)
                 }
             }
             .padding(DesignTokens.Spacing.xl)
@@ -93,16 +165,39 @@ struct DayTimelineView: View {
         }
     }
 
-    private func header(now: Date) -> some View {
+    @ViewBuilder
+    private func riverRow(_ item: RiverItem, day: Date, now: Date) -> some View {
+        switch item {
+        case .task(let task, let overlaps):
+            TimelineTaskRow(task: task, now: now, overlapsPrevious: overlaps)
+        case .habit(let habit, let at):
+            HabitRiverRow(habit: habit, day: day, time: at, now: now)
+        }
+    }
+
+    private func header(now: Date, day: Date, isToday: Bool) -> some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(Copy.timelineTitle)
+                Text(isToday ? Copy.timelineTitle : Format.day(day))
                     .font(DesignTokens.Typography.hero)
-                Text(Format.longDay(now))
+                Text(Format.longDay(day))
                     .font(DesignTokens.Typography.callout)
                     .foregroundStyle(DesignTokens.Colors.textSecondary)
             }
             Spacer()
+            HStack(spacing: 2) {
+                Button { step(day, by: -1) } label: { Image(systemName: "chevron.left") }
+                    .help(Copy.calendarPrev)
+                Button { step(day, by: 1) } label: { Image(systemName: "chevron.right") }
+                    .help(Copy.calendarNext)
+            }
+            .buttonStyle(.borderless)
+            if !isToday {
+                Button(Copy.timelineBackToToday) {
+                    withAnimation(DesignTokens.Animation.gentle) { appState.viewingDay = nil }
+                }
+                .buttonStyle(SoftButtonStyle())
+            }
             Button {
                 AppDelegate.shared?.showCapturePanel()
             } label: {
@@ -110,6 +205,13 @@ struct DayTimelineView: View {
             }
             .buttonStyle(SoftButtonStyle())
             .help(Copy.captureHotkeyHint)
+        }
+    }
+
+    private func step(_ day: Date, by days: Int) {
+        let next = Calendar.current.date(byAdding: .day, value: days, to: day) ?? day
+        withAnimation(DesignTokens.Animation.gentle) {
+            appState.viewingDay = Calendar.current.isDateInToday(next) ? nil : next
         }
     }
 
@@ -148,9 +250,9 @@ struct DayTimelineView: View {
         .glassCard()
     }
 
-    private func doneSection(_ tasks: [TaskItem]) -> some View {
+    private func doneSection(_ tasks: [TaskItem], title: String) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-            SectionHeader(title: Copy.timelineDoneToday)
+            SectionHeader(title: title)
             ForEach(tasks) { task in
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle.fill")
@@ -177,6 +279,8 @@ struct DayTimelineView: View {
 struct TimelineTaskRow: View {
     let task: TaskItem
     let now: Date
+    /// Starts before the block above ends: nudged in, with a quiet note.
+    var overlapsPrevious: Bool = false
     @Environment(\.modelContext) private var modelContext
     @EnvironmentObject var companion: CompanionService
 
@@ -228,6 +332,11 @@ struct TimelineTaskRow: View {
                             .foregroundStyle(DesignTokens.Colors.textTertiary)
                     }
                 }
+                if overlapsPrevious {
+                    Label(Copy.timelineSameTime, systemImage: "square.on.square")
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                }
                 if task.returnCount > 0 {
                     Text(String(format: Copy.taskReturns, task.returnCount))
                         .font(DesignTokens.Typography.caption)
@@ -251,6 +360,7 @@ struct TimelineTaskRow: View {
                 .fill(isNow ? DesignTokens.Colors.accent.opacity(0.10) : Color.primary.opacity(isPast ? 0.02 : 0.04))
         )
         .opacity(isPast ? 0.75 : 1)
+        .padding(.leading, overlapsPrevious ? 18 : 0)
         .taskContextMenu(task)
     }
 

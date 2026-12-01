@@ -276,3 +276,99 @@ languages. Built and run on his Mac (Debug, ad-hoc signed, sandboxed).
 - Menu bar window, Settings, Journal → Captures, Patterns card: compiled, not
   opened (opening needs a click; the main window never opens by itself).
 - Real ⌘⇧Space / Esc from the keyboard (only in-process events were used).
+
+## Easy to leave, timeline, calendar, habits, cron (2 Dec 2026, ~01:00 IST)
+
+**Written while the Mac was offline. Not compiled against the macOS SDK and
+not clicked through.** Every Swift file passes `swiftc -parse`; the pure logic
+(`CronSchedule`, `Recurrence`, `HabitParser`, `CaptureDraft`) compiles and runs
+in `LogicChecks` (121 checks, all pass).
+
+### Easy to leave
+- Esc, a click anywhere else, or ⌘⇧Space again closes the bar at once. No
+  question, no "save?" prompt. Things already saved stay saved.
+- Click-away: `AppDelegate` watches `didResignKey` on the capture panel and
+  closes it after a 0.25 s grace period. Not while a system permission prompt
+  is up (`CaptureBarState.holdOpen` during `ensureAccess()`).
+- Unsaved words (typed, or heard but not yet saved) are parked
+  (`CaptureDraft`, UserDefaults, local) for 15 minutes. Next time the bar
+  opens it shows one line, `Pick up "…"?` with **Bring back** and **x**. It
+  never fills the text in by itself, and after 15 minutes the words are
+  quietly forgotten. Chosen over "always restore" (surprising: an old thought
+  in a fresh bar) and over "drop it" (an accidental click would lose a
+  thought). While editing an already-saved item nothing is parked, so
+  bringing it back can't make a duplicate.
+
+### Habits and repeats
+- New `Habit` model (every field has a default, so the store migrates
+  lightly). One row per habit; a `Recurrence` (JSON) decides each day whether
+  it happens. No pre-made tasks. Check-ins are a list of day keys. Missed days
+  are not stored and nothing shows them. The pet only smiles on a check-in.
+- Capture: each part of a stretch goes through `HabitParser` first. "every
+  morning", "daily", "every day", "weekdays", "weekends", "every Monday",
+  "on Mondays and Thursdays", "every other day", "every 3 days", and a leading
+  five-field cron ("0 8 * * * eat almonds") make a habit. "on Monday" or
+  "tonight" alone stay one-off tasks.
+- Time only if said: "at 8", "7pm", "7:30". A bare "at 1" to "at 6" reads as
+  PM. "every morning" / "after lunch" stay words and only place it on the day;
+  no reminder clock is invented.
+- The bar previews a habit with a green repeat chip ("Weekdays, after lunch")
+  and lists it in the confirmation with the same mark. Undo / drop / edit work
+  for habits too. Multi-task still works: "eat almonds every morning and then
+  email Ashish Malla" saves one habit and one task.
+- Editor sheet (Calendar → New habit, or click a habit / Edit in its context
+  menu): name, Every day / Weekdays / Chosen days / Every few days / Cron,
+  an optional time, and an optional gentle reminder (needs a time).
+
+### Cron and reminders (local only)
+- `CronSchedule`: minute hour day-of-month month day-of-week, with `*`, lists,
+  ranges, steps and day/month names; Sunday is 0 or 7; day-of-month and
+  day-of-week combine with OR like real cron. Has `next(after:)` and plain-word
+  descriptions. Every habit also stores its cron form in `Habit.cron` when one
+  exists ("0 8 * * *", "0 19 * * 1").
+- `HabitReminderScheduler` is Yapi's own scheduler: while Yapi runs it queues
+  each reminder habit's next 6 times as one-shot `UNCalendarNotificationTrigger`s
+  (40 max across habits, macOS allows 64 per app), skips a day already checked,
+  and refreshes on launch, every 30 min, at midnight, and on any habit change.
+  Passive interruption level, no sound.
+- No launchd, no cron daemon, no sudo, no network. Notifications already
+  queued still arrive if Yapi is quit (macOS delivers them), which covers
+  about a week; after that they resume when Yapi runs again. A user
+  LaunchAgent could later read `Habit.cron`; none is installed.
+
+### Timeline
+- Today can show any day (`AppState.viewingDay`), with ‹ › to step days and
+  "Back to today". Now line only on today.
+- Habits are separate from tasks: any-time habits sit in a "Today's habits"
+  row of green dashed pebbles; habits with a time join the river as a dashed
+  green row with a repeat mark. Check circle, no strike-through.
+- Overlaps: a timed task that starts before the one above ends is nudged in
+  18 pt and says "Same time as the one above".
+- "Done that day" for other days; "Any time today" unchanged.
+
+### Calendar (new sidebar section, menu bar door, `yapi://calendar`)
+- Month: Monday-first grid, folder-coloured dots per day (open filled, done as
+  rings), "+n" when busy, a small repeat mark with "checked/total" habits for
+  past days and today (just the count for future days). Today ringed in accent.
+- Week: light time grid (7 AM to 11 PM, stretches if needed), any-time items
+  and habits above each column, blocks by folder colour, habits dashed green,
+  overlapping blocks nudged right, a Now line in today's column.
+- Clicking a day (or a week column) opens that day's timeline in Today.
+- Habit list card under both views, with New habit.
+- Never opens by itself: only the sidebar, the menu bar door, or the URL.
+
+### Menu bar
+- A Calendar door (five small doors now) and one habit line: the next
+  unchecked habit for today, "n of m habits", and a check button.
+
+### Needs a Mac compile and click-through
+- Everything in this section. Most likely compile nits: SwiftUI type-checking
+  in `CalendarView` (long view builders), `@MainActor` inference for
+  `toggleHabit` called from view closures, and the `Habit` lightweight
+  migration on the existing store.
+- Click-away: confirm a chip `Menu` in the bar does not count as "clicking
+  away" (it shouldn't: menus don't take key), and that the first-run mic
+  prompt doesn't close the bar.
+- Five menu bar doors fit in 260 pt (labels scale to 0.8 if needed).
+- Reminders: grant notifications, make "eat almonds daily at 8" with a reminder,
+  check `getPendingNotificationRequests` shows `habit-…` entries.

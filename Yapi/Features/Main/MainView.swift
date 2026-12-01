@@ -42,12 +42,16 @@ struct MainView: View {
             }
         }
         .onAppear { appState.markAppOpened() }
+        .sheet(isPresented: $appState.creatingHabit) {
+            HabitEditorSheet(habit: nil)
+        }
     }
 
     @ViewBuilder
     private var detail: some View {
         switch appState.selectedSection {
         case .today: DayTimelineView()
+        case .calendar: CalendarView()
         case .focus: FocusView()
         case .journal: JournalView()
         case .patterns: InsightsView()

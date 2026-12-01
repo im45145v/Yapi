@@ -69,6 +69,8 @@ final class CompanionService: ObservableObject {
         }
     }
 
+    /// A habit check-in: a small smile. Missed days never change the pet.
+    func reactToHabit() { show(.happy, for: 1.5) }
     func reactToFocusStart() { show(.working, for: nil) }
     func reactToFocusEnd() { show(.happy, for: 4) }
     func reactToReturn() { show(.happy, for: 3) }

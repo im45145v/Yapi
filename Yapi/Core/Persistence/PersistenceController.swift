@@ -21,6 +21,18 @@ final class PersistenceController {
         export["journalEntries"] = try context.fetch(FetchDescriptor<JournalEntry>()).map { journalToDict($0, iso) }
         export["focusSessions"] = try context.fetch(FetchDescriptor<FocusSession>()).map { sessionToDict($0, iso) }
         export["usageSamples"] = try context.fetch(FetchDescriptor<UsageSample>()).map { usageToDict($0, iso) }
+        export["habits"] = try context.fetch(FetchDescriptor<Habit>()).map { habit -> [String: Any] in
+            [
+                "title": habit.title,
+                "rawInput": habit.rawInput,
+                "createdAt": iso.string(from: habit.createdAt),
+                "schedule": habit.schedule,
+                "cron": habit.cron,
+                "recurrence": habit.recurrenceJSON,
+                "remindersOn": habit.remindersOn,
+                "doneDays": habit.doneDaysRaw
+            ]
+        }
         export["captures"] = try context.fetch(FetchDescriptor<CaptureRecord>()).map { record -> [String: Any] in
             [
                 "createdAt": iso.string(from: record.createdAt),
@@ -56,6 +68,7 @@ final class PersistenceController {
         try context.delete(model: JournalEntry.self)
         try context.delete(model: UsageSample.self)
         try context.delete(model: CaptureRecord.self)
+        try context.delete(model: Habit.self)
         try context.delete(model: Folder.self)
         try context.save()
         JournalStorage.deleteAllAudio()

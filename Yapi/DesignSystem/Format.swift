@@ -27,6 +27,20 @@ enum Format {
         return f.string(from: date)
     }
 
+    /// "December 2026"
+    static func monthYear(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.setLocalizedDateFormatFromTemplate("MMMM yyyy")
+        return f.string(from: date)
+    }
+
+    /// "Mon"
+    static func weekdayShort(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.setLocalizedDateFormatFromTemplate("EEE")
+        return f.string(from: date)
+    }
+
     /// "Tuesday, 1 December"
     static func longDay(_ date: Date) -> String {
         let f = DateFormatter()

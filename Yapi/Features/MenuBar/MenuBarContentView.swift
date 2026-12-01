@@ -40,6 +40,8 @@ struct MenuBarContentView: View {
     @Query(sort: \CaptureRecord.createdAt, order: .reverse)
     private var captures: [CaptureRecord]
 
+    @Query(sort: \Habit.createdAt) private var habits: [Habit]
+
     @State private var hoveredAnchor: UUID?
     @State private var justDone: String?
 
@@ -118,6 +120,8 @@ struct MenuBarContentView: View {
             .padding(8)
             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
+            habitLine(now: now)
+
             VStack(spacing: 0) {
                 MenuRow(title: Copy.menuBarSpeak, icon: "waveform", shortcut: Copy.hotkeyDisplay) {
                     capture(listening: true)
@@ -128,7 +132,11 @@ struct MenuBarContentView: View {
             }
 
             HStack(spacing: 4) {
-                SectionDoor(title: Copy.menuBarToday, icon: "sun.horizon") { open(.today) }
+                SectionDoor(title: Copy.menuBarToday, icon: "sun.horizon") {
+                    appState.viewingDay = nil
+                    open(.today)
+                }
+                SectionDoor(title: Copy.sectionCalendar, icon: "calendar") { open(.calendar) }
                 SectionDoor(title: Copy.menuBarFocus, icon: "timer") {
                     appState.startFocus(on: current ?? next)
                     open(.focus)
@@ -252,6 +260,51 @@ struct MenuBarContentView: View {
         hoveredAnchor = nil
     }
 
+    /// One line for today's habits: the next one not yet checked, and how
+    /// many are checked. Says nothing about yesterday.
+    @ViewBuilder
+    private func habitLine(now: Date) -> some View {
+        let todays = habits.filter { $0.occurs(on: now) }
+        if !todays.isEmpty {
+            let doneCount = todays.filter { $0.isDone(on: now) }.count
+            let nextHabit = todays
+                .filter { !$0.isDone(on: now) }
+                .sorted { ($0.recurrence.placementHour ?? 99) < ($1.recurrence.placementHour ?? 99) }
+                .first
+            HStack(spacing: 6) {
+                Image(systemName: "repeat")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(DesignTokens.Colors.success)
+                if let nextHabit {
+                    Text(nextHabit.title)
+                        .font(DesignTokens.Typography.caption)
+                        .lineLimit(1)
+                        .help(nextHabit.schedule)
+                } else {
+                    Text(Copy.habitDoneToday)
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                }
+                Spacer(minLength: 4)
+                Text(String(format: Copy.habitsTodayCount, doneCount, todays.count))
+                    .font(.system(size: 10, design: .rounded))
+                    .foregroundStyle(DesignTokens.Colors.textTertiary)
+                if let nextHabit {
+                    Button {
+                        toggleHabit(nextHabit, on: now, context: modelContext, companion: companion)
+                    } label: {
+                        Image(systemName: "circle.dashed")
+                            .font(.system(size: 13))
+                            .foregroundStyle(DesignTokens.Colors.success)
+                    }
+                    .buttonStyle(.plain)
+                    .help(Copy.habitMarkDone)
+                }
+            }
+            .padding(.horizontal, 8)
+        }
+    }
+
     private func capture(listening: Bool) {
         dismiss()
         AppDelegate.shared?.showCapturePanel(listening: listening)
@@ -317,6 +370,7 @@ private struct SectionDoor: View {
                     .font(.system(size: 10, design: .rounded))
                     .foregroundStyle(DesignTokens.Colors.textSecondary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 5)

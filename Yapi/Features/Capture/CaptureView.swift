@@ -11,7 +11,11 @@ import SwiftData
 /// Typing: type at any time (even while listening, or on the confirmation
 /// to keep going). Return saves. Several tasks in one line work the same way.
 ///
-/// Esc closes. Before saving, Esc or ⌘⇧Space again cancels: nothing is kept.
+/// Easy to leave: Esc, a click elsewhere, or ⌘⇧Space again closes at once,
+/// with no question. Saved items stay saved. Unsaved words are parked for 15
+/// minutes and offered (never auto-filled) in one dismissible line next time.
+///
+/// Repeating parts ("every morning eat almonds") become a Habit, not a task.
 /// Nothing is ever sent anywhere. Saving never sends a message or email.
 struct CaptureView: View {
     @Environment(\.modelContext) private var modelContext
@@ -27,6 +31,8 @@ struct CaptureView: View {
         let id: UUID
         var data: ParsedTaskData
         var segment: String
+        /// Set when this part was a habit ("every morning eat almonds").
+        var habitSchedule: String? = nil
     }
 
     /// A small action next to the calm note line.
@@ -61,6 +67,11 @@ struct CaptureView: View {
     @State private var listenTask: Task<Void, Never>?
     @State private var closeTask: Task<Void, Never>?
     @State private var hovering = false
+    /// Words parked when the bar last closed unsaved (see CaptureDraft).
+    @State private var draftOffer: String?
+    /// Habit read of each typed part, in step with `previews` (nil = one-off).
+    @State private var previewSchedules: [String?] = []
+    @State private var habitPreview: HabitDraft?
     @FocusState private var inputFocused: Bool
     @FocusState private var spellFocused: Bool
 
@@ -77,9 +88,14 @@ struct CaptureView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             mainRow
+            if let draftOffer, mode != .saved, mode != .understanding, trimmed(inputText).isEmpty {
+                draftRow(draftOffer)
+            }
             if mode == .typing {
                 if previews.count > 1 {
                     previewList
+                } else if let habitPreview, !trimmed(inputText).isEmpty {
+                    habitLine(habitPreview)
                 } else if let parsed, !trimmed(inputText).isEmpty {
                     editableChips(parsed)
                 }
@@ -115,6 +131,7 @@ struct CaptureView: View {
         }
         .onAppear {
             parser.prewarm()
+            if initialText.isEmpty { draftOffer = CaptureDraft.recent() }
             if !initialText.isEmpty {
                 inputText = initialText
                 startTyping(note: nil)
@@ -288,8 +305,8 @@ struct CaptureView: View {
 
     private var previewList: some View {
         VStack(alignment: .leading, spacing: 3) {
-            ForEach(Array(previews.prefix(maxPreviewRows).enumerated()), id: \.offset) { _, data in
-                taskLine(data, trailingWhen: true)
+            ForEach(Array(previews.prefix(maxPreviewRows).enumerated()), id: \.offset) { index, data in
+                taskLine(data, trailingWhen: true, schedule: index < previewSchedules.count ? previewSchedules[index] : nil)
             }
             if previews.count > maxPreviewRows {
                 Text(String(format: Copy.captureMoreTasks, previews.count - maxPreviewRows))
@@ -302,12 +319,19 @@ struct CaptureView: View {
     }
 
     /// One compact line: folder dot, title, folder name, time only if said.
-    private func taskLine(_ data: ParsedTaskData, trailingWhen: Bool) -> some View {
+    private func taskLine(_ data: ParsedTaskData, trailingWhen: Bool, schedule: String? = nil) -> some View {
         let folder = data.inferredFolder ?? Folder.inboxName
         return HStack(spacing: 6) {
-            Circle()
-                .fill(DesignTokens.Colors.folder(folder))
-                .frame(width: 6, height: 6)
+            if schedule != nil {
+                Image(systemName: "repeat")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(DesignTokens.Colors.success)
+                    .frame(width: 6, height: 6)
+            } else {
+                Circle()
+                    .fill(DesignTokens.Colors.folder(folder))
+                    .frame(width: 6, height: 6)
+            }
             Text(data.title)
                 .font(.system(size: 12.5, design: .rounded))
                 .foregroundStyle(DesignTokens.Colors.textPrimary)
@@ -315,7 +339,11 @@ struct CaptureView: View {
                 .truncationMode(.tail)
             Spacer(minLength: 4)
             if trailingWhen {
-                whenAndFolder(data, folder: folder)
+                if let schedule {
+                    ChipView(text: schedule, icon: "repeat", color: DesignTokens.Colors.success, compact: true)
+                } else {
+                    whenAndFolder(data, folder: folder)
+                }
             }
         }
         .frame(height: 18)
@@ -332,13 +360,66 @@ struct CaptureView: View {
             .lineLimit(1)
     }
 
+    /// One typed habit: title and its schedule in words. Nothing to pick:
+    /// times come only from what he typed, editable later in Calendar.
+    private func habitLine(_ habit: HabitDraft) -> some View {
+        HStack(spacing: 5) {
+            ChipView(text: habit.recurrence.describe(), icon: "repeat", color: DesignTokens.Colors.success, compact: true)
+            Text(habit.title)
+                .font(.system(size: 11, design: .rounded))
+                .foregroundStyle(DesignTokens.Colors.textTertiary)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 32)
+        .transition(.opacity)
+    }
+
+    // MARK: - Easy to leave: words from last time
+
+    private func draftRow(_ text: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrow.uturn.left")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(DesignTokens.Colors.textTertiary)
+            Text(String(format: Copy.draftOffer, text))
+                .font(.system(size: 11.5, design: .rounded))
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 4)
+            Button(Copy.draftRestore) { restoreDraft(text) }
+                .buttonStyle(.plain)
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundStyle(DesignTokens.Colors.accent)
+            smallAction(Copy.draftDismiss, icon: "xmark") { dismissDraft() }
+        }
+        .padding(.leading, 32)
+        .transition(.opacity)
+    }
+
+    private func restoreDraft(_ text: String) {
+        CaptureDraft.clear()
+        draftOffer = nil
+        if mode == .listening || mode == .starting { stopListeningForTyping() }
+        mode = .typing
+        inputText = text
+        inputFocused = true
+        scheduleParse(text)
+    }
+
+    private func dismissDraft() {
+        CaptureDraft.clear()
+        draftOffer = nil
+    }
+
     // MARK: - Confirmation list
 
     private var savedList: some View {
         VStack(alignment: .leading, spacing: 3) {
             ForEach(batch) { item in
                 HStack(spacing: 6) {
-                    taskLine(item.data, trailingWhen: hoveredItem != item.id)
+                    taskLine(item.data, trailingWhen: hoveredItem != item.id, schedule: item.habitSchedule)
                     if hoveredItem == item.id {
                         if let person = item.data.people.first {
                             smallAction(Copy.captureFixSpelling, icon: "textformat.abc") { startSpellFix(item, person: person) }
@@ -493,7 +574,10 @@ struct CaptureView: View {
         mode = .starting
         speech.contextualHints = speechHints()
         listenTask = Task { @MainActor in
+            // A first-run permission prompt takes focus; don't treat it as "clicked away".
+            CaptureBarState.holdOpen = true
             let access = await speech.ensureAccess()
+            CaptureBarState.holdOpen = false
             guard !Task.isCancelled else { return }
             switch access {
             case .ready:
@@ -602,18 +686,29 @@ struct CaptureView: View {
         guard !trimmed(raw).isEmpty else {
             parsed = nil
             previews = []
+            previewSchedules = []
+            habitPreview = nil
             userEdited = false
             return
         }
         let parts = parser.segments(raw)
         if parts.count > 1 {
             previews = parts.map { parser.quickParse($0) }
+            previewSchedules = parts.map { part in HabitParser.parse(part)?.recurrence.describe() }
+            habitPreview = nil
             parsed = nil
             userEdited = false
             return
         }
         previews = []
+        previewSchedules = []
         let text = parts.first ?? raw
+        habitPreview = HabitParser.parse(text)
+        if habitPreview != nil {
+            refineTask = nil
+            parsed = nil
+            return
+        }
         let quick = parser.quickParse(text)
         if !userEdited { parsed = quick } else if var current = parsed {
             current.title = quick.title
@@ -677,8 +772,24 @@ struct CaptureView: View {
         replacingTaskIDs = []
 
         var newIDs: [UUID] = []
+        var madeHabit = false
         for (i, data) in datas.enumerated() {
             let segment = i < parts.count ? parts[i] : heard
+            // A repeating part becomes one Habit (a rule), not a pile of tasks.
+            if let draft = HabitParser.parse(segment) {
+                let habit = Habit(title: draft.title, rawInput: segment, recurrence: draft.recurrence, folderName: data.inferredFolder)
+                modelContext.insert(habit)
+                newIDs.append(habit.id)
+                var shown = data
+                shown.title = draft.title
+                shown.scheduledDate = nil
+                shown.scheduledTime = nil
+                shown.people = []
+                shown.durationWasStated = false
+                batch.append(SavedItem(id: habit.id, data: shown, segment: segment, habitSchedule: habit.schedule))
+                madeHabit = true
+                continue
+            }
             let task = TaskItem(
                 title: data.title.isEmpty ? segment : data.title,
                 rawInput: segment,
@@ -712,10 +823,15 @@ struct CaptureView: View {
         modelContext.insert(record)
         recordIDs.append(record.id)
         try? modelContext.save()
+        CaptureDraft.clear()
+        draftOffer = nil
+        if madeHabit { HabitReminderScheduler.shared.refresh() }
 
         note = nil
         noteAction = nil
         previews = []
+        previewSchedules = []
+        habitPreview = nil
         parsed = nil
         userEdited = false
         mode = .saved
@@ -766,6 +882,11 @@ struct CaptureView: View {
         if let task = try? modelContext.fetch(descriptor).first {
             NotificationService.shared.cancelReminders(for: task)
             modelContext.delete(task)
+        }
+        let habitDescriptor = FetchDescriptor<Habit>(predicate: #Predicate { $0.id == id })
+        if let habit = try? modelContext.fetch(habitDescriptor).first {
+            modelContext.delete(habit)
+            HabitReminderScheduler.shared.refresh()
         }
         // Keep this session's history honest.
         for recordID in recordIDs {
@@ -844,7 +965,14 @@ struct CaptureView: View {
         onDismiss()
     }
 
+    /// Closing never asks anything. Unsaved words are parked quietly and
+    /// offered (not filled in) next time. While editing a saved item, the
+    /// saved one stays, so nothing is parked (no duplicate later).
     private func tearDown() {
+        let leftover = trimmed(inputText)
+        if !leftover.isEmpty, replacingTaskIDs.isEmpty {
+            CaptureDraft.park(leftover)
+        }
         listenTask?.cancel()
         refineTask?.cancel()
         closeTask?.cancel()
@@ -901,6 +1029,12 @@ struct CaptureView: View {
     private func trimmed(_ s: String) -> String {
         s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
+}
+
+/// Shared with AppDelegate: while true, losing focus (a system permission
+/// prompt) does not close the bar.
+enum CaptureBarState {
+    static var holdOpen = false
 }
 
 private struct CaptureSizeKey: PreferenceKey {

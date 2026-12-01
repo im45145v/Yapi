@@ -149,5 +149,71 @@ check(cs.captures == 3 && cs.tasks == 5 && cs.spoken == 2 && cs.typed == 1 && cs
 check(cs.daily.count == 84 && cs.daily.last == 2 && cs.daily.reduce(0, +) == 4, "grid has every real capture, nothing else")
 check(CaptureStats.make([], rangeDays: 7, now: cnow, calendar: cal).captures == 0, "no records, no numbers")
 
+
+// Habits and repeats
+var hcal = Calendar(identifier: .gregorian); hcal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+let h1 = HabitParser.parse("eat almonds every morning")
+check(h1?.title == "Eat almonds" && h1?.recurrence.kind == .daily && h1?.recurrence.partOfDay == "morning" && h1?.recurrence.hour == nil, "almonds every morning, no invented clock: \(String(describing: h1))")
+let h2 = HabitParser.parse("eat almonds daily at 8")
+check(h2?.title == "Eat almonds" && h2?.recurrence.hour == 8 && h2?.recurrence.minute == 0 && h2?.recurrence.cronExpression == "0 8 * * *", "almonds daily at 8: \(String(describing: h2))")
+let h3 = HabitParser.parse("every weekday after lunch take a walk")
+check(h3?.title == "Take a walk" && h3?.recurrence.weekdays == [2, 3, 4, 5, 6] && h3?.recurrence.partOfDay == "after lunch" && h3?.recurrence.hour == nil, "weekday walk: \(String(describing: h3))")
+let h4 = HabitParser.parse("remind me to water the plants every Monday at 7pm")
+check(h4?.title == "Water the plants" && h4?.recurrence.weekdays == [2] && h4?.recurrence.hour == 19, "plants Monday 7pm: \(String(describing: h4))")
+check(h4?.recurrence.cronExpression == "0 19 * * 1", "plants as cron")
+let h5 = HabitParser.parse("0 8 * * * eat almonds")
+check(h5?.title == "Eat almonds" && h5?.recurrence.kind == .cron && h5?.recurrence.cron == "0 8 * * *", "cron capture: \(String(describing: h5))")
+check(HabitParser.parse("every other day stretch")?.recurrence.intervalDays == 2, "every other day")
+check(HabitParser.parse("call grandma every 3 days")?.recurrence.intervalDays == 3, "every 3 days")
+check(HabitParser.parse("gym on mondays and thursdays at 6")?.recurrence.weekdays == [2, 5], "plural days list")
+check(HabitParser.parse("gym on mondays and thursdays at 6")?.recurrence.hour == 18, "at 6 reads as evening")
+// One-offs stay tasks
+check(HabitParser.parse("submit the report on Monday") == nil, "on Monday is a one-off")
+check(HabitParser.parse(one1) == nil && HabitParser.parse(one2) == nil, "his two sentences are not habits")
+check(HabitParser.parse("Call mom tonight") == nil, "tonight is a one-off")
+check(HabitParser.parse("meet at 8 for 20 min") == nil, "time alone is not a habit")
+for phrase in ["eat almonds every morning", "eat almonds daily at 8", "every weekday after lunch take a walk", "remind me to water the plants every Monday at 7pm", "0 8 * * * eat almonds"] {
+    check(TaskSplitter.split(phrase).count == 1, "habit phrase stays one part: \(phrase)")
+}
+// Habit + one-off in one stretch
+let mixed = TaskSplitter.split("eat almonds every morning and then email Ashish Malla about the deck")
+check(mixed.count == 2 && HabitParser.parse(mixed[0]) != nil && HabitParser.parse(mixed[1]) == nil, "habit + one-off split: \(mixed)")
+check(TaskSplitter.split(one1).count == 1 && TaskSplitter.split(one2).count == 1, "his two sentences still one task each")
+// Spelling still applies before habits
+let spelt = SpellingCorrections.apply([SpellingCorrection(heard: "almons", written: "almonds")], to: "eat almons daily at 8")
+check(HabitParser.parse(spelt)?.title == "Eat almonds", "spelling applies before habit parse")
+// Occurrence math
+let mon = hcal.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 10))! // Monday
+let tue = hcal.date(byAdding: .day, value: 1, to: mon)!
+let sat = hcal.date(from: DateComponents(year: 2026, month: 12, day: 5, hour: 10))!
+check(h3!.recurrence.occurs(on: mon, calendar: hcal) && !h3!.recurrence.occurs(on: sat, calendar: hcal), "weekdays occur Mon not Sat")
+check(h4!.recurrence.occurs(on: mon, calendar: hcal) && !h4!.recurrence.occurs(on: tue, calendar: hcal), "Mondays only")
+var alt = Recurrence(); alt.intervalDays = 2; alt.anchorDay = mon
+check(alt.occurs(on: mon, calendar: hcal) && !alt.occurs(on: tue, calendar: hcal) && alt.occurs(on: hcal.date(byAdding: .day, value: 2, to: mon)!, calendar: hcal), "every other day from anchor")
+check(h1!.recurrence.upcoming(after: mon, count: 3, calendar: hcal).isEmpty, "no time said, no notifications")
+let up = h2!.recurrence.upcoming(after: mon, count: 3, calendar: hcal)
+check(up.count == 3 && hcal.component(.hour, from: up[0]) == 8 && hcal.isDate(up[0], inSameDayAs: tue), "next 8 AMs start tomorrow: \(up)")
+check(h1!.recurrence.placementHour == 9 && h3!.recurrence.placementHour == 14, "placement from part of day")
+// Cron
+let cr = CronSchedule("*/15 9-17 * * 1-5")
+check(cr != nil && cr!.minutes == [0, 15, 30, 45] && cr!.hours.count == 9 && cr!.weekdays == [2, 3, 4, 5, 6], "cron fields")
+check(CronSchedule("0 8 * * 7")?.weekdays == [1] && CronSchedule("0 8 * * sun")?.weekdays == [1], "cron Sunday as 7 and sun")
+check(CronSchedule("61 8 * * *") == nil && CronSchedule("0 8 * *") == nil && CronSchedule("eat almonds now please ok") == nil, "bad cron rejected")
+let nx = CronSchedule("30 7 * * 1")!.next(after: tue, calendar: hcal)!
+check(hcal.component(.weekday, from: nx) == 2 && hcal.component(.hour, from: nx) == 7 && hcal.component(.minute, from: nx) == 30, "cron next Monday 7:30")
+check(CronSchedule("0 9 1,15 * 1")!.occurs(onDay: mon, calendar: hcal), "cron dom OR dow")
+check(CronSchedule("0 8 * * *")!.describe(calendar: hcal).hasPrefix("Every day"), "cron in words: \(CronSchedule("0 8 * * *")!.describe(calendar: hcal))")
+check(!h3!.recurrence.describe(calendar: hcal).contains("\u{2014}"), "no em dash in words")
+print("  words:", h1!.recurrence.describe(calendar: hcal), "|", h2!.recurrence.describe(calendar: hcal), "|", h3!.recurrence.describe(calendar: hcal), "|", h4!.recurrence.describe(calendar: hcal))
+
+// Easy to leave: parked draft
+let dd = UserDefaults(suiteName: "yapi-logic-\(UUID().uuidString)")!
+let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+CaptureDraft.park("  call the bank about  ", defaults: dd, now: t0)
+check(CaptureDraft.recent(defaults: dd, now: t0.addingTimeInterval(60)) == "call the bank about", "draft comes back soon after")
+check(CaptureDraft.recent(defaults: dd, now: t0.addingTimeInterval(16 * 60)) == nil, "draft forgotten after 15 min")
+check(CaptureDraft.recent(defaults: dd, now: t0.addingTimeInterval(60)) == nil, "stale draft cleared for good")
+CaptureDraft.park("   ", defaults: dd, now: t0)
+check(CaptureDraft.recent(defaults: dd, now: t0) == nil, "empty text never parked")
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
