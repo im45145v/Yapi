@@ -33,6 +33,13 @@ struct CaptureView: View {
         var segment: String
         /// Set when this part was a habit ("every morning eat almonds").
         var habitSchedule: String? = nil
+        /// Set when this part changed an existing item ("I finished the Maggi").
+        var actionIcon: String? = nil
+        /// An action that found nothing to change.
+        var actionMissed = false
+
+        var isHabit: Bool { habitSchedule != nil }
+        var isAction: Bool { actionIcon != nil }
     }
 
     /// A small action next to the calm note line.
@@ -72,6 +79,12 @@ struct CaptureView: View {
     /// Habit read of each typed part, in step with `previews` (nil = one-off).
     @State private var previewSchedules: [String?] = []
     @State private var habitPreview: HabitDraft?
+    /// What a command part would do, in step with `previews` (nil = not a command).
+    @State private var previewActions: [String?] = []
+    @State private var actionPreview: String?
+    /// Undo for actions on existing items, by SavedItem id.
+    @State private var reverts: [UUID: () -> Void] = [:]
+    @State private var sessionStart = Date()
     @FocusState private var inputFocused: Bool
     @FocusState private var spellFocused: Bool
 
@@ -94,6 +107,9 @@ struct CaptureView: View {
             if mode == .typing {
                 if previews.count > 1 {
                     previewList
+                } else if let actionPreview, !trimmed(inputText).isEmpty {
+                    actionLine(actionPreview, icon: "arrow.uturn.right.circle", dim: false)
+                        .padding(.leading, 32)
                 } else if let habitPreview, !trimmed(inputText).isEmpty {
                     habitLine(habitPreview)
                 } else if let parsed, !trimmed(inputText).isEmpty {
@@ -183,6 +199,8 @@ struct CaptureView: View {
                 .focused($inputFocused)
                 .disabled(mode == .understanding)
                 .onSubmit(submit)
+                .onKeyPress(.upArrow) { nudge(minutes: 15) }
+                .onKeyPress(.downArrow) { nudge(minutes: -15) }
 
             trailing
         }
@@ -306,7 +324,11 @@ struct CaptureView: View {
     private var previewList: some View {
         VStack(alignment: .leading, spacing: 3) {
             ForEach(Array(previews.prefix(maxPreviewRows).enumerated()), id: \.offset) { index, data in
-                taskLine(data, trailingWhen: true, schedule: index < previewSchedules.count ? previewSchedules[index] : nil)
+                if index < previewActions.count, let action = previewActions[index] {
+                    actionLine(action, icon: "arrow.uturn.right.circle", dim: false)
+                } else {
+                    taskLine(data, trailingWhen: true, schedule: index < previewSchedules.count ? previewSchedules[index] : nil)
+                }
             }
             if previews.count > maxPreviewRows {
                 Text(String(format: Copy.captureMoreTasks, previews.count - maxPreviewRows))
@@ -375,6 +397,35 @@ struct CaptureView: View {
         .transition(.opacity)
     }
 
+    /// A change to something that already exists ("Done: Cook Maggi").
+    private func actionLine(_ text: String, icon: String, dim: Bool) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(dim ? DesignTokens.Colors.textTertiary : DesignTokens.Colors.success)
+                .frame(width: 12)
+            Text(text)
+                .font(.system(size: 12.5, design: .rounded))
+                .foregroundStyle(dim ? DesignTokens.Colors.textSecondary : DesignTokens.Colors.textPrimary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 4)
+        }
+        .frame(height: 18)
+    }
+
+    /// Up / Down in the bar: move a time he already said by 15 minutes.
+    /// Does nothing (and lets the field have the key) when no time was said.
+    private func nudge(minutes: Int) -> KeyPress.Result {
+        guard mode == .typing, previews.count <= 1, let current = parsed, let time = current.scheduledTime else { return .ignored }
+        let moved = time.addingTimeInterval(TimeInterval(minutes * 60))
+        edit { d in
+            d.scheduledTime = moved
+            d.scheduledDate = Calendar.current.startOfDay(for: moved)
+        }
+        return .handled
+    }
+
     // MARK: - Easy to leave: words from last time
 
     private func draftRow(_ text: String) -> some View {
@@ -419,12 +470,25 @@ struct CaptureView: View {
         VStack(alignment: .leading, spacing: 3) {
             ForEach(batch) { item in
                 HStack(spacing: 6) {
-                    taskLine(item.data, trailingWhen: hoveredItem != item.id, schedule: item.habitSchedule)
+                    if let icon = item.actionIcon {
+                        actionLine(item.data.title, icon: icon, dim: item.actionMissed)
+                    } else {
+                        taskLine(item.data, trailingWhen: hoveredItem != item.id, schedule: item.habitSchedule)
+                    }
                     if hoveredItem == item.id {
-                        if let person = item.data.people.first {
-                            smallAction(Copy.captureFixSpelling, icon: "textformat.abc") { startSpellFix(item, person: person) }
+                        if item.isAction {
+                            if item.actionMissed {
+                                smallAction(Copy.actionSaveAsTask, icon: "plus") { saveMissedAsTask(item) }
+                            }
+                        } else {
+                            if let person = item.data.people.first {
+                                smallAction(Copy.captureFixSpelling, icon: "textformat.abc") { startSpellFix(item, person: person) }
+                            }
+                            if !item.isHabit {
+                                smallAction(Copy.captureLater, icon: "arrow.turn.down.right") { laterItem(item) }
+                            }
+                            smallAction(Copy.captureEdit, icon: "pencil") { editItem(item) }
                         }
-                        smallAction(Copy.captureEdit, icon: "pencil") { editItem(item) }
                         smallAction(Copy.captureDrop, icon: "xmark") { dropItem(item) }
                     }
                 }
@@ -687,7 +751,9 @@ struct CaptureView: View {
             parsed = nil
             previews = []
             previewSchedules = []
+            previewActions = []
             habitPreview = nil
+            actionPreview = nil
             userEdited = false
             return
         }
@@ -695,14 +761,24 @@ struct CaptureView: View {
         if parts.count > 1 {
             previews = parts.map { parser.quickParse($0) }
             previewSchedules = parts.map { part in HabitParser.parse(part)?.recurrence.describe() }
+            previewActions = parts.map { part in CaptureCommand.parse(part).map { CaptureActions.preview($0, context: modelContext) } }
             habitPreview = nil
+            actionPreview = nil
             parsed = nil
             userEdited = false
             return
         }
         previews = []
         previewSchedules = []
+        previewActions = []
         let text = parts.first ?? raw
+        actionPreview = CaptureCommand.parse(text).map { CaptureActions.preview($0, context: modelContext) }
+        if actionPreview != nil {
+            habitPreview = nil
+            refineTask = nil
+            parsed = nil
+            return
+        }
         habitPreview = HabitParser.parse(text)
         if habitPreview != nil {
             refineTask = nil
@@ -766,7 +842,7 @@ struct CaptureView: View {
 
     // MARK: - Saving
 
-    private func saveAll(_ datas: [ParsedTaskData], parts: [String], heard: String, spoken: Bool, edited: Bool) {
+    private func saveAll(_ datas: [ParsedTaskData], parts: [String], heard: String, spoken: Bool, edited: Bool, plainTasks: Bool = false) {
         if speech.isRecording { speech.cancel() }
         for id in replacingTaskIDs { deleteTask(id: id) }
         replacingTaskIDs = []
@@ -775,8 +851,19 @@ struct CaptureView: View {
         var madeHabit = false
         for (i, data) in datas.enumerated() {
             let segment = i < parts.count ? parts[i] : heard
+            // Talking about something that exists changes it; nothing new is made.
+            if !plainTasks, let command = CaptureCommand.parse(segment) {
+                let outcome = CaptureActions.apply(command, context: modelContext)
+                let id = UUID()
+                var shown = data
+                shown.title = outcome.label
+                shown.people = []
+                batch.append(SavedItem(id: id, data: shown, segment: segment, actionIcon: outcome.icon, actionMissed: outcome.revert == nil))
+                if let revert = outcome.revert { reverts[id] = revert }
+                continue
+            }
             // A repeating part becomes one Habit (a rule), not a pile of tasks.
-            if let draft = HabitParser.parse(segment) {
+            if !plainTasks, let draft = HabitParser.parse(segment) {
                 let habit = Habit(title: draft.title, rawInput: segment, recurrence: draft.recurrence, folderName: data.inferredFolder)
                 modelContext.insert(habit)
                 newIDs.append(habit.id)
@@ -799,6 +886,9 @@ struct CaptureView: View {
                 inferredFolder: data.inferredFolder
             )
             task.durationWasStated = data.durationWasStated
+            // Quiet reminder only for a time he said, asked for, or picked.
+            let asked = segment.range(of: "remind", options: .caseInsensitive) != nil
+            task.remindMe = data.scheduledTime != nil && (TextRules.hasClockTime(segment) || asked || edited)
             task.parsedBy = data.source.rawValue
             task.userEditedFields = edited
             modelContext.insert(task)
@@ -813,15 +903,17 @@ struct CaptureView: View {
             }
         }
 
-        let record = CaptureRecord(
+        let record = newIDs.isEmpty && !batch.contains(where: { $0.isAction }) ? nil : CaptureRecord(
             heardText: heard,
             text: parser.corrected(heard),
             spoken: spoken,
             languageCode: spoken ? speech.locale.identifier : "",
             taskIDs: newIDs
         )
-        modelContext.insert(record)
-        recordIDs.append(record.id)
+        if let record {
+            modelContext.insert(record)
+            recordIDs.append(record.id)
+        }
         try? modelContext.save()
         CaptureDraft.clear()
         draftOffer = nil
@@ -831,9 +923,12 @@ struct CaptureView: View {
         noteAction = nil
         previews = []
         previewSchedules = []
+        previewActions = []
         habitPreview = nil
+        actionPreview = nil
         parsed = nil
         userEdited = false
+        syncRecent()
         mode = .saved
         inputText = ""
         inputFocused = true
@@ -852,42 +947,90 @@ struct CaptureView: View {
     private func editItem(_ item: SavedItem) {
         closeTask?.cancel()
         batch.removeAll { $0.id == item.id }
-        replacingTaskIDs.append(item.id)
+        if item.isAction {
+            reverts.removeValue(forKey: item.id)?()
+            try? modelContext.save()
+        } else {
+            replacingTaskIDs.append(item.id)
+        }
+        syncRecent()
         inputText = item.segment
         userEdited = false
         startTyping(note: nil)
     }
 
     private func dropItem(_ item: SavedItem) {
-        deleteTask(id: item.id)
+        if item.isAction {
+            reverts.removeValue(forKey: item.id)?()
+            try? modelContext.save()
+        } else {
+            deleteTask(id: item.id)
+        }
         batch.removeAll { $0.id == item.id }
+        syncRecent()
         if batch.isEmpty { onDismiss() } else { scheduleAutoClose(after: confirmationSeconds) }
     }
 
+    /// Same path as the menu bar's "Undo last capture", so both behave alike.
     private func undoAll() {
         closeTask?.cancel()
-        for item in batch { deleteTask(id: item.id) }
+        syncRecent()
+        RecentCapture.shared.undo(context: modelContext)
         batch = []
-        for id in recordIDs {
-            let descriptor = FetchDescriptor<CaptureRecord>(predicate: #Predicate { $0.id == id })
-            if let record = try? modelContext.fetch(descriptor).first { modelContext.delete(record) }
-        }
         recordIDs = []
-        try? modelContext.save()
+        reverts = [:]
         onDismiss()
     }
 
-    private func deleteTask(id: UUID) {
+    /// Keeps the menu bar's "Undo last capture" in step with this bar.
+    private func syncRecent() {
+        guard !batch.isEmpty else {
+            RecentCapture.shared.set(nil)
+            return
+        }
+        let titles = batch.map(\.data.title)
+        RecentCapture.shared.set(RecentCapture.Entry(
+            summary: titles.joined(separator: ", "),
+            taskIDs: batch.filter { !$0.isHabit && !$0.isAction }.map(\.id),
+            habitIDs: batch.filter(\.isHabit).map(\.id),
+            recordIDs: recordIDs,
+            segments: batch.map(\.segment),
+            reverts: batch.compactMap { reverts[$0.id] },
+            sessionStart: sessionStart,
+            savedAt: Date()
+        ))
+    }
+
+    /// "Nothing open matches" → he meant a new task after all.
+    private func saveMissedAsTask(_ item: SavedItem) {
+        closeTask?.cancel()
+        batch.removeAll { $0.id == item.id }
+        let data = parser.quickParse(item.segment)
+        saveAll([data], parts: [item.segment], heard: item.segment, spoken: false, edited: false, plainTasks: true)
+    }
+
+    /// The bar's own "Tomorrow" for a just-saved task, like the menu bar's Later.
+    private func laterItem(_ item: SavedItem) {
+        closeTask?.cancel()
+        let id = item.id
         let descriptor = FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == id })
-        if let task = try? modelContext.fetch(descriptor).first {
-            NotificationService.shared.cancelReminders(for: task)
-            modelContext.delete(task)
+        guard let task = try? modelContext.fetch(descriptor).first else { return }
+        task.moveToTomorrow()
+        NotificationService.shared.scheduleReminders(for: task)
+        try? modelContext.save()
+        if let index = batch.firstIndex(where: { $0.id == id }) {
+            batch[index].data.scheduledDate = task.scheduledDate
+            batch[index].data.scheduledTime = task.scheduledTime
         }
-        let habitDescriptor = FetchDescriptor<Habit>(predicate: #Predicate { $0.id == id })
-        if let habit = try? modelContext.fetch(habitDescriptor).first {
-            modelContext.delete(habit)
-            HabitReminderScheduler.shared.refresh()
-        }
+        syncRecent()
+        scheduleAutoClose(after: confirmationSeconds)
+    }
+
+    /// Removes one just-saved task or habit, plus any person first named by
+    /// it in this session who now has no tasks (no orphans from a test).
+    private func deleteTask(id: UUID) {
+        RecentCapture.remove(taskIDs: [id], habitIDs: [id], recordIDs: [], segments: batch.map(\.segment),
+                             since: sessionStart, context: modelContext)
         // Keep this session's history honest.
         for recordID in recordIDs {
             let rd = FetchDescriptor<CaptureRecord>(predicate: #Predicate { $0.id == recordID })
@@ -1035,6 +1178,8 @@ struct CaptureView: View {
 /// prompt) does not close the bar.
 enum CaptureBarState {
     static var holdOpen = false
+    /// True while a chip menu is open (see AppDelegate.watchMenus).
+    static var menuOpen = false
 }
 
 private struct CaptureSizeKey: PreferenceKey {

@@ -215,5 +215,50 @@ check(CaptureDraft.recent(defaults: dd, now: t0.addingTimeInterval(16 * 60)) == 
 check(CaptureDraft.recent(defaults: dd, now: t0.addingTimeInterval(60)) == nil, "stale draft cleared for good")
 CaptureDraft.park("   ", defaults: dd, now: t0)
 check(CaptureDraft.recent(defaults: dd, now: t0) == nil, "empty text never parked")
+
+// Commands about existing items
+check(CaptureCommand.parse("I finished the Maggi") == .complete(query: "Maggi"), "finished the Maggi: \(String(describing: CaptureCommand.parse("I finished the Maggi")))")
+check(CaptureCommand.parse("done with the essay") == .complete(query: "essay"), "done with")
+check(CaptureCommand.parse("mark call mom as done") == .complete(query: "call mom"), "mark as done")
+check(CaptureCommand.parse("the SORM assignment is done") == .complete(query: "SORM assignment"), "X is done")
+if case .move(let q, let t)? = CaptureCommand.parse("move the SORM assignment to tomorrow") {
+    check(q == "SORM assignment" && t.day == .tomorrow && t.hour == nil, "move SORM to tomorrow")
+} else { check(false, "move SORM to tomorrow parsed") }
+if case .move(let q, let t)? = CaptureCommand.parse("push call mom to friday at 5pm") {
+    check(q == "call mom" && t.day == .weekday(6) && t.hour == 17, "push to friday 5pm")
+} else { check(false, "push to friday parsed") }
+if case .move(_, let t)? = CaptureCommand.parse("postpone gym tonight") { check(t.day == .evening, "postpone tonight") } else { check(false, "postpone tonight parsed") }
+check(CaptureCommand.parse("skip almonds today") == .skipToday(query: "almonds"), "skip almonds today")
+check(CaptureCommand.parse("no almonds today") == .skipToday(query: "almonds"), "no X today")
+check(CaptureCommand.parse("no sugar after 8") == nil, "no X without today is not a skip")
+// Not commands: normal captures stay captures
+for phrase in ["call mom", "finish the essay by 5", "eat almonds every morning", "move out boxes", "Email Ashish Malla saying that he is a good boy", "Ask why Prem is not responding to me", "email the move to tomorrow team"] {
+    check(CaptureCommand.parse(phrase) == nil, "not a command: \(phrase)")
+}
+// Matching
+let ida = UUID(), idb = UUID(), idc = UUID()
+let cands = [ItemMatcher.Candidate(id: ida, title: "Cook Maggi"), ItemMatcher.Candidate(id: idb, title: "Submit SORM assignment"), ItemMatcher.Candidate(id: idc, title: "Eat almonds")]
+check(ItemMatcher.best("Maggi", in: cands) == ida, "match Maggi")
+check(ItemMatcher.best("SORM assignment", in: cands) == idb, "match SORM")
+check(ItemMatcher.best("almonds", in: cands) == idc, "match almonds (plural)")
+check(ItemMatcher.best("essay", in: cands) == nil, "no match, nothing changed")
+check(ItemMatcher.best("assignment for physics", in: cands) == nil, "weak match refused")
+// Move targets
+var mcal = Calendar(identifier: .gregorian); mcal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+let tue10 = mcal.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 10))! // Tuesday
+let had = mcal.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 16, minute: 30))!
+let mv1 = MoveTarget(day: .tomorrow).resolve(now: tue10, currentTime: had, calendar: mcal)
+check(mcal.component(.day, from: mv1.day) == 2 && mv1.time.map { mcal.component(.hour, from: $0) } == 16, "tomorrow keeps 4:30")
+let mv2 = MoveTarget(day: .tomorrow).resolve(now: tue10, currentTime: nil, calendar: mcal)
+check(mv2.time == nil, "untimed stays untimed")
+let mv3 = MoveTarget(day: .nextWeek).resolve(now: tue10, currentTime: nil, calendar: mcal)
+check(mcal.component(.weekday, from: mv3.day) == 2 && mcal.component(.day, from: mv3.day) == 7, "next week is Monday 7th")
+let mv4 = MoveTarget(day: .weekday(3)).resolve(now: tue10, currentTime: nil, calendar: mcal)
+check(mcal.component(.day, from: mv4.day) == 8, "Tuesday means next Tuesday")
+let mv5 = MoveTarget(day: .evening).resolve(now: tue10, currentTime: nil, calendar: mcal)
+check(mv5.time.map { mcal.component(.hour, from: $0) } == 18, "tonight 6 PM")
+// Commands still split from tasks in one stretch
+let cmix = TaskSplitter.split("I finished the Maggi and then call mom at 6")
+check(cmix.count == 2 && CaptureCommand.parse(cmix[0]) != nil && CaptureCommand.parse(cmix[1]) == nil, "command + task split: \(cmix)")
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

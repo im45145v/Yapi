@@ -26,6 +26,9 @@ final class TaskItem {
     var durationWasStated: Bool = false
 
     var completed: Bool = false
+    /// A quiet local reminder, only when he said a clock time, asked to be
+    /// reminded, or picked a time himself. Never for a guessed time.
+    var remindMe: Bool = false
     var completedAt: Date?
 
     // Pet reactions + positive "you came back" framing

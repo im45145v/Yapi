@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         registerGlobalHotkey()
         installEscMonitor()
+        watchMenus()
         ylog("Yapi: launched, hotkey ref \(hotKeyRef != nil)")
 
         let container = ModelStore.shared
@@ -47,6 +48,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         closeUnrequestedMainWindowAtLaunch()
+    }
+
+    /// A chip menu (folder / time) is an NSMenu: while it is open the bar is
+    /// still in use, so click-away must not close it.
+    private func watchMenus() {
+        NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { _ in
+            CaptureBarState.menuOpen = true
+        }
+        NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { [weak self] _ in
+            // Let the menu's own action run and focus come back first.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                CaptureBarState.menuOpen = false
+                if let panel = self?.capturePanel, panel.isVisible, !panel.isKeyWindow {
+                    panel.makeKey()
+                }
+            }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -247,12 +265,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate(ignoringOtherApps: true)
         }
         panel.makeKeyAndOrderFront(nil)
-        DispatchQueue.main.async {
-            if !panel.isKeyWindow {
+        // Activation can land late (another app finishing a click, a URL
+        // open from Terminal). Retry a few times until the bar is key.
+        for delay in [0.0, 0.08, 0.25, 0.6] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard panel.isVisible, !panel.isKeyWindow else { return }
                 NSApp.activate(ignoringOtherApps: true)
-                panel.makeKeyAndOrderFront(nil)
+                panel.orderFrontRegardless()
+                panel.makeKey()
+                ylog("Yapi: capture panel focus retry +\(delay)s key=\(panel.isKeyWindow) appActive=\(NSApp.isActive)")
             }
-            panel.makeKey()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
             ylog("Yapi: capture panel key=\(panel.isKeyWindow) appActive=\(NSApp.isActive) frame=\(panel.frame)")
         }
     }
@@ -300,7 +324,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // prompt (CaptureBarState.holdOpen) doesn't count as leaving.
         NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak panel] _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                guard let panel, panel.isVisible, !panel.isKeyWindow, !CaptureBarState.holdOpen else { return }
+                guard let panel, panel.isVisible, !panel.isKeyWindow, !CaptureBarState.holdOpen,
+                      !CaptureBarState.menuOpen else { return }
                 // A menu from a chip is tracking: the bar is still in use.
                 if panel.attachedSheet != nil { return }
                 ylog("Yapi: capture panel lost focus, closing")

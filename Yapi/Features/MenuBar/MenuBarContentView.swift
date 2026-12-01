@@ -41,6 +41,7 @@ struct MenuBarContentView: View {
     private var captures: [CaptureRecord]
 
     @Query(sort: \Habit.createdAt) private var habits: [Habit]
+    @ObservedObject private var recent = RecentCapture.shared
 
     @State private var hoveredAnchor: UUID?
     @State private var justDone: String?
@@ -121,6 +122,13 @@ struct MenuBarContentView: View {
             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
             habitLine(now: now)
+
+            if recent.isFresh(now: now), let entry = recent.entry {
+                MenuRow(title: Copy.menuBarUndoLast, icon: "arrow.uturn.backward") {
+                    recent.undo(context: modelContext)
+                }
+                .help(entry.summary.isEmpty ? Copy.menuBarUndoLastHelp : entry.summary)
+            }
 
             VStack(spacing: 0) {
                 MenuRow(title: Copy.menuBarSpeak, icon: "waveform", shortcut: Copy.hotkeyDisplay) {
@@ -264,7 +272,8 @@ struct MenuBarContentView: View {
     /// many are checked. Says nothing about yesterday.
     @ViewBuilder
     private func habitLine(now: Date) -> some View {
-        let todays = habits.filter { $0.occurs(on: now) }
+        // Skipped today means resting, so it isn't counted at all.
+        let todays = habits.filter { $0.occurs(on: now) && !$0.isSkipped(on: now) }
         if !todays.isEmpty {
             let doneCount = todays.filter { $0.isDone(on: now) }.count
             let nextHabit = todays
@@ -302,6 +311,15 @@ struct MenuBarContentView: View {
                 }
             }
             .padding(.horizontal, 8)
+            .contextMenu {
+                if let nextHabit {
+                    Button(Copy.habitSkip) {
+                        nextHabit.setSkipped(true, on: now)
+                        try? modelContext.save()
+                        HabitReminderScheduler.shared.refresh()
+                    }
+                }
+            }
         }
     }
 

@@ -1,6 +1,6 @@
 import Foundation
 import SwiftData
-import UserNotifications
+@preconcurrency import UserNotifications
 import AppKit
 
 /// Yapi's own little scheduler for habit reminders. No cron daemon, no
@@ -47,7 +47,7 @@ final class HabitReminderScheduler {
         var plan: [(id: String, title: String, at: Date)] = []
         for habit in habits where habit.remindersOn && !habit.isPaused {
             let times = habit.recurrence.upcoming(after: now, count: perHabit + 1)
-                .filter { !habit.isDone(on: $0) }
+                .filter { !habit.isDone(on: $0) && !habit.isSkipped(on: $0) }
                 .prefix(perHabit)
             for (i, t) in times.enumerated() {
                 plan.append((id: "\(Self.idPrefix)\(habit.id.uuidString)-\(i)", title: habit.title, at: t))
@@ -59,8 +59,9 @@ final class HabitReminderScheduler {
         let body = Copy.habitReminderBody
 
         center.getPendingNotificationRequests { pending in
+            let nc = UNUserNotificationCenter.current()
             let old = pending.map(\.identifier).filter { $0.hasPrefix(prefix) }
-            center.removePendingNotificationRequests(withIdentifiers: old)
+            nc.removePendingNotificationRequests(withIdentifiers: old)
             for item in budgeted {
                 let content = UNMutableNotificationContent()
                 content.title = item.title
@@ -68,7 +69,7 @@ final class HabitReminderScheduler {
                 content.interruptionLevel = .passive
                 let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: item.at)
                 let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
-                center.add(UNNotificationRequest(identifier: item.id, content: content, trigger: trigger))
+                nc.add(UNNotificationRequest(identifier: item.id, content: content, trigger: trigger))
             }
         }
     }

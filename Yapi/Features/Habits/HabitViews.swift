@@ -9,11 +9,20 @@ import SwiftData
 struct HabitMenu: ViewModifier {
     let habit: Habit
     @Binding var editing: Bool
+    /// The day the menu is about (for Skip today).
+    var day: Date = Date()
     @Environment(\.modelContext) private var modelContext
 
     func body(content: Content) -> some View {
         content.contextMenu {
             Button(Copy.habitEdit) { editing = true }
+            if habit.occurs(on: day), !habit.isDone(on: day), Calendar.current.startOfDay(for: day) >= Calendar.current.startOfDay(for: Date()) {
+                Button(habit.isSkipped(on: day) ? Copy.habitUnskip : Copy.habitSkip) {
+                    habit.setSkipped(!habit.isSkipped(on: day), on: day)
+                    try? modelContext.save()
+                    HabitReminderScheduler.shared.refresh()
+                }
+            }
             Button(habit.isPaused ? Copy.habitResume : Copy.habitPause) {
                 habit.isPaused.toggle()
                 try? modelContext.save()
@@ -34,7 +43,10 @@ struct HabitMenu: ViewModifier {
 func toggleHabit(_ habit: Habit, on day: Date, context: ModelContext, companion: CompanionService) {
     guard Calendar.current.startOfDay(for: day) <= Calendar.current.startOfDay(for: Date()) else { return }
     let wasDone = habit.isDone(on: day)
-    withAnimation(DesignTokens.Animation.gentle) { habit.toggle(on: day) }
+    withAnimation(DesignTokens.Animation.gentle) {
+        habit.toggle(on: day)
+        if !wasDone { habit.setSkipped(false, on: day) }
+    }
     try? context.save()
     if !wasDone { companion.reactToHabit() }
     // A checked-off day has nothing left to remind about.
@@ -51,12 +63,13 @@ struct HabitPebble: View {
 
     var body: some View {
         let done = habit.isDone(on: day)
+        let resting = habit.isSkipped(on: day)
         let future = Calendar.current.startOfDay(for: day) > Calendar.current.startOfDay(for: Date())
         HStack(spacing: 8) {
             Button {
                 toggleHabit(habit, on: day, context: modelContext, companion: companion)
             } label: {
-                Image(systemName: done ? "checkmark.circle.fill" : "circle.dashed")
+                Image(systemName: done ? "checkmark.circle.fill" : (resting ? "moon.zzz" : "circle.dashed"))
                     .font(.system(size: 15))
                     .foregroundStyle(DesignTokens.Colors.success.opacity(future ? 0.4 : 1))
             }
@@ -68,12 +81,13 @@ struct HabitPebble: View {
                     .font(DesignTokens.Typography.callout)
                     .foregroundStyle(done ? DesignTokens.Colors.textSecondary : DesignTokens.Colors.textPrimary)
                     .lineLimit(1)
-                Text(habit.schedule)
+                Text(resting ? Copy.habitSkippedToday : habit.schedule)
                     .font(DesignTokens.Typography.caption)
                     .foregroundStyle(DesignTokens.Colors.textTertiary)
                     .lineLimit(1)
             }
         }
+        .opacity(resting ? 0.7 : 1)
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
         .background(DesignTokens.Colors.success.opacity(done ? 0.12 : 0.05),
@@ -83,7 +97,7 @@ struct HabitPebble: View {
                 .strokeBorder(DesignTokens.Colors.success.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
         )
         .help(habit.rawInput.isEmpty ? habit.title : String(format: Copy.habitFromWords, habit.rawInput))
-        .modifier(HabitMenu(habit: habit, editing: $editing))
+        .modifier(HabitMenu(habit: habit, editing: $editing, day: day))
         .sheet(isPresented: $editing) { HabitEditorSheet(habit: habit) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(habit.title), \(habit.schedule)\(done ? ", " + Copy.habitDoneToday : "")")
@@ -102,6 +116,7 @@ struct HabitRiverRow: View {
 
     var body: some View {
         let done = habit.isDone(on: day)
+        let resting = habit.isSkipped(on: day)
         let past = time < now
         HStack(alignment: .center, spacing: DesignTokens.Spacing.md) {
             Text(Format.time(time))
@@ -116,7 +131,7 @@ struct HabitRiverRow: View {
                 Text(habit.title)
                     .font(DesignTokens.Typography.body)
                     .foregroundStyle(done ? DesignTokens.Colors.textSecondary : DesignTokens.Colors.textPrimary)
-                Text(habit.schedule)
+                Text(resting ? Copy.habitSkippedToday : habit.schedule)
                     .font(DesignTokens.Typography.caption)
                     .foregroundStyle(DesignTokens.Colors.textTertiary)
             }
@@ -143,7 +158,7 @@ struct HabitRiverRow: View {
                 .strokeBorder(DesignTokens.Colors.success.opacity(0.3), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
         )
         .help(habit.rawInput.isEmpty ? habit.title : String(format: Copy.habitFromWords, habit.rawInput))
-        .modifier(HabitMenu(habit: habit, editing: $editing))
+        .modifier(HabitMenu(habit: habit, editing: $editing, day: day))
         .sheet(isPresented: $editing) { HabitEditorSheet(habit: habit) }
     }
 }

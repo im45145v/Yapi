@@ -127,7 +127,7 @@ struct CalendarView: View {
                     if let day {
                         MonthDayCell(day: day,
                                      tasks: byDay[cal.startOfDay(for: day)] ?? [],
-                                     habits: habits.filter { $0.occurs(on: day) },
+                                     habits: habits.filter { $0.occurs(on: day) && !$0.isSkipped(on: day) },
                                      now: now)
                             .onTapGesture { appState.openDay(day) }
                     } else {
@@ -229,7 +229,12 @@ private struct WeekGrid: View {
         let color: Color
         let isHabit: Bool
         let done: Bool
+        var task: TaskItem? = nil
+        var habit: Habit? = nil
     }
+
+    @Environment(\.modelContext) private var modelContext
+    @EnvironmentObject var companion: CompanionService
 
     private var cal: Calendar { Calendar.current }
 
@@ -239,12 +244,12 @@ private struct WeekGrid: View {
             guard let start = task.scheduledTime else { continue }
             out.append(Block(id: task.id.uuidString, title: task.title, start: start,
                              end: task.endTime ?? start.addingTimeInterval(1800),
-                             color: DesignTokens.Colors.folder(task.inferredFolder), isHabit: false, done: task.completed))
+                             color: DesignTokens.Colors.folder(task.inferredFolder), isHabit: false, done: task.completed, task: task))
         }
         for habit in habits where habit.occurs(on: day) {
             guard let at = habit.recurrence.time(on: day) else { continue }
             out.append(Block(id: habit.id.uuidString, title: habit.title, start: at, end: at.addingTimeInterval(15 * 60),
-                             color: DesignTokens.Colors.success, isHabit: true, done: habit.isDone(on: day)))
+                             color: DesignTokens.Colors.success, isHabit: true, done: habit.isDone(on: day), habit: habit))
         }
         return out.sorted { $0.start < $1.start }
     }
@@ -357,6 +362,7 @@ private struct WeekGrid: View {
                 let y = max(0, CGFloat(block.start.timeIntervalSince(dayStart) / 3600) * hourHeight)
                 let h = max(16, CGFloat(block.end.timeIntervalSince(block.start) / 3600) * hourHeight - 2)
                 blockView(block)
+                    .contextMenu { blockMenu(block, day: day) }
                     .frame(height: h, alignment: .top)
                     .padding(.leading, CGFloat(min(stack, 2)) * 8)
                     .offset(y: y)
@@ -375,6 +381,35 @@ private struct WeekGrid: View {
         .background(Color.primary.opacity(isToday ? 0.035 : 0.015), in: RoundedRectangle(cornerRadius: 6))
         .contentShape(Rectangle())
         .onTapGesture { appState.openDay(day) }
+    }
+
+    /// Quick done / not done / tomorrow, right on the grid. No shame either way.
+    @ViewBuilder
+    private func blockMenu(_ block: Block, day: Date) -> some View {
+        if let task = block.task {
+            Button(task.completed ? Copy.calendarNotDone : Copy.calendarDone) {
+                if task.completed {
+                    task.reopen()
+                } else {
+                    task.complete()
+                    NotificationService.shared.cancelReminders(for: task)
+                    companion.reactToTaskCompletion(task)
+                }
+                try? modelContext.save()
+            }
+            if !task.completed {
+                Button(Copy.calendarTomorrow) {
+                    task.moveToTomorrow()
+                    NotificationService.shared.scheduleReminders(for: task)
+                    try? modelContext.save()
+                }
+            }
+        } else if let habit = block.habit {
+            Button(habit.isDone(on: day) ? Copy.habitUndoDone : Copy.habitMarkDone) {
+                toggleHabit(habit, on: day, context: modelContext, companion: companion)
+            }
+        }
+        Button(Copy.calendarOpenDay) { appState.openDay(day) }
     }
 
     private func blockView(_ block: Block) -> some View {

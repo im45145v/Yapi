@@ -25,6 +25,9 @@ final class Habit {
     var isPaused: Bool = false
     /// "yyyy-MM-dd" day keys he checked off, comma separated.
     var doneDaysRaw: String = ""
+    /// Days he chose to skip ("skip almonds today"). Calm, not a miss: a
+    /// skipped day just rests. Same "yyyy-MM-dd" keys.
+    var skippedDaysRaw: String = ""
 
     init(title: String, rawInput: String, recurrence: Recurrence, folderName: String? = nil) {
         self.id = UUID()
@@ -65,6 +68,20 @@ final class Habit {
     func isDone(on day: Date) -> Bool { doneDays.contains(Self.dayKey(day)) }
 
     var doneCount: Int { doneDays.count }
+
+    func isSkipped(on day: Date) -> Bool {
+        skippedDaysRaw.split(separator: ",").contains { String($0) == Self.dayKey(day) }
+    }
+
+    func setSkipped(_ skipped: Bool, on day: Date) {
+        let key = Self.dayKey(day)
+        var days = skippedDaysRaw.split(separator: ",").map(String.init).filter { $0 != key }
+        if skipped { days.append(key) }
+        skippedDaysRaw = days.suffix(400).joined(separator: ",")
+    }
+
+    /// Still something to do today: happens today, not done, not skipped.
+    func isOpen(on day: Date) -> Bool { occurs(on: day) && !isDone(on: day) && !isSkipped(on: day) }
 
     func toggle(on day: Date) {
         let key = Self.dayKey(day)

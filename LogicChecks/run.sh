@@ -8,5 +8,5 @@ R=Yapi
 swiftc -swift-version 5 -o /tmp/yapi-logic-check LogicChecks/main.swift \
   $R/Core/Parsing/TextRules.swift $R/Core/Parsing/TaskSplitter.swift $R/Core/Parsing/SpellingCorrections.swift $R/Core/Parsing/ParseMerger.swift $R/Core/Parsing/TaskParser.swift \
   $R/Core/Models/FolderSeed.swift $R/DesignSystem/Format.swift $R/DesignSystem/Copy.swift \
-  $R/Core/Usage/UsageInsightsEngine.swift $R/Core/Usage/CaptureStats.swift $R/Core/Habits/CronSchedule.swift $R/Core/Habits/Recurrence.swift $R/Core/Habits/HabitParser.swift $R/Core/Capture/CaptureDraft.swift
+  $R/Core/Usage/UsageInsightsEngine.swift $R/Core/Usage/CaptureStats.swift $R/Core/Habits/CronSchedule.swift $R/Core/Habits/Recurrence.swift $R/Core/Habits/HabitParser.swift $R/Core/Capture/CaptureDraft.swift $R/Core/Parsing/CaptureCommand.swift
 TZ=Asia/Kolkata /tmp/yapi-logic-check

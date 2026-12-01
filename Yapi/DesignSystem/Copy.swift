@@ -408,3 +408,27 @@ extension Copy {
     static let draftRestore = "Bring back"
     static let draftDismiss = "Let it go"
 }
+
+extension Copy {
+    // MARK: - Things said about existing items
+    static let actionDone = "Done: %@"
+    static let actionMoved = "%@, now %@"
+    static let actionSkipped = "%@ rests today"
+    static let actionSkippedTask = "%@ moved to tomorrow"
+    static let actionNotFound = "Nothing open matches \"%@\". Nothing changed."
+    static let actionSaveAsTask = "Save as a task"
+    static let habitSkip = "Skip today"
+    static let habitUnskip = "Back on today"
+    static let habitSkippedToday = "Resting today"
+
+    // MARK: - Undo after the bar faded
+    static let menuBarUndoLast = "Undo last capture"
+    static let menuBarUndoLastHelp = "Takes back what the bar just saved or changed."
+
+    // MARK: - Bar keys and small actions
+    static let captureNudgeHint = "Up or down moves the time 15 min"
+    static let captureLater = "Tomorrow"
+    static let calendarDone = "Done"
+    static let calendarNotDone = "Not done yet"
+    static let calendarTomorrow = "Move to tomorrow"
+}

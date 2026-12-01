@@ -33,7 +33,8 @@ final class NotificationService: ObservableObject {
     /// Schedules heads-up + go-now for a timed task. Replaces older reminders for it.
     func scheduleReminders(for task: TaskItem) {
         cancelReminders(for: task)
-        guard isAuthorized, !task.completed, let start = task.scheduledTime, start > Date() else { return }
+        // Only when he said a time or asked; never for a guessed time.
+        guard isAuthorized, task.remindMe, !task.completed, let start = task.scheduledTime, start > Date() else { return }
 
         let headsUpAt = start.addingTimeInterval(-TimeInterval(headsUpMinutes * 60))
         if headsUpAt > Date() {
@@ -47,7 +48,7 @@ final class NotificationService: ObservableObject {
         let content = UNMutableNotificationContent()
         content.title = Self.actionPhrase(for: task.title)
         content.body = task.title
-        content.sound = .default
+        // Quiet: a banner, no sound.
         content.interruptionLevel = .active
         add(id: "gonow-\(task.id.uuidString)", content: content, at: start)
     }

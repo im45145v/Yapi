@@ -372,3 +372,44 @@ in `LogicChecks` (121 checks, all pass).
 - Five menu bar doors fit in 260 pt (labels scale to 0.8 if needed).
 - Reminders: grant notifications, make "eat almonds daily at 8" with a reminder,
   check `getPendingNotificationRequests` shows `habit-…` entries.
+
+## Mac run of a2b2e37 / 0e1bf4e (2 Dec 2026, ~00:50 IST)
+- `BUILD SUCCEEDED` first try. Launch: 0 windows. `yapi://type`: 420x48 bar.
+  Habit and habit + task captures saved correctly. `yapi://calendar` opened
+  only on request. Screen was locked, so no screenshots. Bar reported
+  `key=false appActive=false` (likely the lock).
+
+## Fixes and smaller functions (2 Dec 2026, ~01:20 IST). NOT Mac-compiled yet
+The Mac screen was locked, so this was only `swiftc -parse` + LogicChecks
+(149 checks pass).
+
+Fixes
+- Bar focus: activation retried at 0, 80, 250, 600 ms until the bar is key.
+- `HabitReminderScheduler`: `@preconcurrency import UserNotifications`, no
+  captured center (the two Sendable warnings).
+- Undo after the bar fades: menu bar shows "Undo last capture" for 10 min
+  (`RecentCapture`). The bar's Undo all uses the same path. Undo also removes
+  people first named in that capture who have no other tasks.
+- Click-away ignores focus changes while a chip menu (NSMenu) is open.
+
+Functions
+- Talk about what exists (`CaptureCommand`, `ItemMatcher`, `CaptureActions`):
+  "I finished the Maggi", "done with the essay", "mark call mom as done",
+  "move the SORM assignment to tomorrow", "push call mom to friday at 5pm",
+  "postpone gym tonight", "skip almonds today", "no almonds today". It matches
+  an open task or habit by shared words (most of what he said must be in the
+  title). It changes that item and never creates a duplicate. With no clear
+  match, nothing changes; the bar says so and offers "Save as a task".
+  Skipping a habit marks it "Resting today" (no reminder, not counted).
+  Skipping a task moves it to tomorrow. Each change can be undone.
+- Bar keys: Return saves, Esc leaves, Up / Down move a time he already said by
+  15 min (ignored when there is no time).
+- Bar confirmation, on hover: tasks get Tomorrow / edit / drop (and spelling);
+  habits get edit / drop; changes get undo (drop).
+- Quiet one-off reminders: only when he said a clock time, said "remind", or
+  set the time himself. No sound. Existing timed tasks without that flag no
+  longer get new reminders.
+- Calendar week blocks: right-click for Done / Not done yet / Move to tomorrow
+  (tasks) or Done today (habits), and Open this day.
+- Habits: Skip today / Back on today in the habit context menu and the menu
+  bar habit line; checking a resting habit clears the rest. The pet never decays.
