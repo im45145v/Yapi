@@ -171,6 +171,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NotificationService.shared.cancelReminders(for: task)
                 context.delete(task)
             }
+            let hd = FetchDescriptor<Habit>(predicate: #Predicate { $0.id == id })
+            if let habit = try? context.fetch(hd).first {
+                raws.insert(habit.rawInput)
+                context.delete(habit)
+            }
         }
         context.delete(record)
         try? context.save()
@@ -179,7 +184,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             context.delete(person)
         }
         try? context.save()
-        ylog("debug: deleted last capture (\(raws.count) tasks)")
+        HabitReminderScheduler.shared.refresh()
+        ylog("debug: deleted last capture (\(raws.count) items)")
     }
 
     private func debugPost(text: String) {
