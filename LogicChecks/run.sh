@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Compiles and runs the framework-free logic (text rules, parse merging,
+# usage insights, formatting) with plain swiftc. Works on macOS or Linux.
+# Not part of the app target (this folder is outside Yapi/).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+R=Yapi
+swiftc -swift-version 5 -o /tmp/yapi-logic-check LogicChecks/main.swift \
+  $R/Core/Parsing/TextRules.swift $R/Core/Parsing/ParseMerger.swift $R/Core/Parsing/TaskParser.swift \
+  $R/Core/Models/FolderSeed.swift $R/DesignSystem/Format.swift $R/DesignSystem/Copy.swift \
+  $R/Core/Usage/UsageInsightsEngine.swift
+TZ=Asia/Kolkata /tmp/yapi-logic-check

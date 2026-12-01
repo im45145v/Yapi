@@ -1,108 +1,77 @@
 import Foundation
 import UserNotifications
 
-// Gentle two-step reminders (heads-up, then go-now)
-// Worded as actions, not events
-// Few and dismissable, snooze never means guilt
+/// Gentle two-step reminders: a soft heads-up, then a go-now.
+/// Worded as actions, not events. Few, dismissable, never guilt.
+final class NotificationService: ObservableObject {
+    static let shared = NotificationService()
 
-class NotificationService: ObservableObject {
-    @Published var authorizationStatus: UNAuthorizationStatus = .notDetermined
-    
+    @Published private(set) var authorizationStatus: UNAuthorizationStatus = .notDetermined
+
     private let center = UNUserNotificationCenter.current()
-    
+    let headsUpMinutes = 10
+
     init() {
-        Task {
-            await checkAuthorization()
+        refresh()
+    }
+
+    func refresh() {
+        center.getNotificationSettings { settings in
+            DispatchQueue.main.async { self.authorizationStatus = settings.authorizationStatus }
         }
     }
-    
-    @MainActor
-    func checkAuthorization() async {
-        let settings = await center.notificationSettings()
-        authorizationStatus = settings.authorizationStatus
+
+    func requestAuthorization() async {
+        let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+        await MainActor.run { self.authorizationStatus = granted ? .authorized : .denied }
     }
-    
-    func requestAuthorization() async throws {
-        let granted = try await center.requestAuthorization(options: [.alert, .sound, .badge])
-        await MainActor.run {
-            authorizationStatus = granted ? .authorized : .denied
+
+    var isAuthorized: Bool {
+        authorizationStatus == .authorized || authorizationStatus == .provisional
+    }
+
+    /// Schedules heads-up + go-now for a timed task. Replaces older reminders for it.
+    func scheduleReminders(for task: TaskItem) {
+        cancelReminders(for: task)
+        guard isAuthorized, !task.completed, let start = task.scheduledTime, start > Date() else { return }
+
+        let headsUpAt = start.addingTimeInterval(-TimeInterval(headsUpMinutes * 60))
+        if headsUpAt > Date() {
+            let content = UNMutableNotificationContent()
+            content.title = String(format: Copy.reminderHeadsUpTitle, headsUpMinutes)
+            content.body = task.title
+            content.interruptionLevel = .passive
+            add(id: "headsup-\(task.id.uuidString)", content: content, at: headsUpAt)
         }
+
+        let content = UNMutableNotificationContent()
+        content.title = Self.actionPhrase(for: task.title)
+        content.body = task.title
+        content.sound = .default
+        content.interruptionLevel = .active
+        add(id: "gonow-\(task.id.uuidString)", content: content, at: start)
     }
-    
-    // Schedule two-step reminder for a task
-    func scheduleReminder(for task: Task, headsUpMinutes: Int = 10) {
-        guard let scheduledTime = task.scheduledTime else { return }
-        
-        // Calculate times
-        let headsUpTime = scheduledTime.addingTimeInterval(-TimeInterval(headsUpMinutes * 60))
-        let goNowTime = scheduledTime
-        
-        // Heads-up notification (soft)
-        let headsUpContent = UNMutableNotificationContent()
-        headsUpContent.title = "Coming up soon"
-        headsUpContent.body = task.title
-        headsUpContent.sound = .default
-        headsUpContent.interruptionLevel = .passive
-        
-        let headsUpTrigger = UNCalendarNotificationTrigger(
-            dateMatching: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: headsUpTime),
-            repeats: false
-        )
-        
-        let headsUpRequest = UNNotificationRequest(
-            identifier: "headsup-\(task.id.uuidString)",
-            content: headsUpContent,
-            trigger: headsUpTrigger
-        )
-        
-        // Go-now notification (action-oriented)
-        let goNowContent = UNMutableNotificationContent()
-        goNowContent.title = actionPhrase(for: task)
-        goNowContent.body = task.title
-        goNowContent.sound = .defaultCritical
-        goNowContent.interruptionLevel = .timeSensitive
-        
-        let goNowTrigger = UNCalendarNotificationTrigger(
-            dateMatching: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: goNowTime),
-            repeats: false
-        )
-        
-        let goNowRequest = UNNotificationRequest(
-            identifier: "gonow-\(task.id.uuidString)",
-            content: goNowContent,
-            trigger: goNowTrigger
-        )
-        
-        // Schedule both
-        center.add(headsUpRequest)
-        center.add(goNowRequest)
-    }
-    
-    // Cancel reminders for a task
-    func cancelReminders(for task: Task) {
-        let identifiers = [
+
+    func cancelReminders(for task: TaskItem) {
+        center.removePendingNotificationRequests(withIdentifiers: [
             "headsup-\(task.id.uuidString)",
             "gonow-\(task.id.uuidString)"
-        ]
-        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+        ])
     }
-    
-    // Generate action phrase (not just the event)
-    private func actionPhrase(for task: Task) -> String {
-        let title = task.title.lowercased()
-        
-        // Check for common patterns
-        if title.contains("leave") || title.contains("go to") {
-            return "Time to leave"
-        } else if title.contains("call") || title.contains("meeting") {
-            return "Join now"
-        } else if title.contains("submit") || title.contains("deadline") {
-            return "Submit now"
-        } else if title.contains("pack") || title.contains("prepare") {
-            return "Get ready"
-        }
-        
-        // Default
-        return "Time to start"
+
+    private func add(id: String, content: UNMutableNotificationContent, at date: Date) {
+        let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+        center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
+    }
+
+    /// The action, not the event ("Time to leave", not "Dentist").
+    static func actionPhrase(for title: String) -> String {
+        let t = title.lowercased()
+        if t.contains("leave") || t.contains("go to") || t.contains("head to") { return Copy.reminderLeave }
+        if t.contains("call") || t.contains("meeting") || t.contains("meet") || t.contains("class") { return Copy.reminderJoin }
+        if t.contains("submit") || t.contains("deadline") || t.contains("send") { return Copy.reminderSubmit }
+        if t.contains("pack") || t.contains("prepare") || t.contains("get ready") { return Copy.reminderGetReady }
+        return Copy.reminderStart
     }
 }

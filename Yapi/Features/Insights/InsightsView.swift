@@ -1,144 +1,262 @@
 import SwiftUI
 import SwiftData
+import Charts
 
-// Feature 8: Local usage tracking (stub with thin core)
-// Opt-in, local-only, non-judgmental observations
+/// Patterns: opt-in, local-only, curious not judgmental.
+/// Shows when your day tends to flow, your longest unbroken stretch, where
+/// time went, and focus time given. No scores, no "wasted", no comparisons.
 struct InsightsView: View {
     @Environment(\.modelContext) private var modelContext
-    @StateObject private var tracker = UsageTracker()
-    
-    @State private var insights: [UsageInsight] = []
-    
+    @ObservedObject private var tracker = UsageTracker.shared
+
+    @Query(sort: \FocusSession.startTime, order: .reverse) private var sessions: [FocusSession]
+    @Query(filter: #Predicate<TaskItem> { $0.returnCount > 0 }) private var comebackTasks: [TaskItem]
+
+    @State private var rangeDays = 7
+    @State private var report: UsageReport?
+    @State private var confirmDelete = false
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: DesignTokens.Spacing.xl) {
-                // Header
-                VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-                    Text(Copy.insightsTitle)
-                        .font(DesignTokens.Typography.title1)
-                        .foregroundColor(DesignTokens.Colors.textPrimary)
-                    
-                    Text(Copy.insightsPrivacy)
-                        .font(DesignTokens.Typography.caption)
-                        .foregroundColor(DesignTokens.Colors.success)
-                }
-                .padding(.horizontal, DesignTokens.Spacing.xl)
-                
-                // Opt-in toggle
-                Toggle(Copy.settingsUsageTracking, isOn: $tracker.isEnabled)
-                    .toggleStyle(.switch)
-                    .padding(DesignTokens.Spacing.md)
-                    .background(DesignTokens.Colors.surface)
-                    .cornerRadius(DesignTokens.CornerRadius.md)
-                    .padding(.horizontal, DesignTokens.Spacing.xl)
-                
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.lg) {
+                header
                 if tracker.isEnabled {
-                    // Insights cards
-                    if insights.isEmpty {
-                        // Empty state
-                        VStack(spacing: DesignTokens.Spacing.md) {
-                            Image(systemName: "chart.bar")
-                                .font(.system(size: 48))
-                                .foregroundColor(DesignTokens.Colors.textTertiary)
-                            
-                            Text(Copy.insightsNoData)
-                                .font(DesignTokens.Typography.body)
-                                .foregroundColor(DesignTokens.Colors.textSecondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, DesignTokens.Spacing.xxl)
+                    controls
+                    if let report, !report.isEmpty {
+                        observations(report)
+                        rhythmChart(report)
+                        topApps(report)
                     } else {
-                        VStack(spacing: DesignTokens.Spacing.md) {
-                            ForEach(insights) { insight in
-                                InsightCard(insight: insight)
-                            }
-                        }
-                        .padding(.horizontal, DesignTokens.Spacing.xl)
+                        CalmEmptyState(icon: "leaf", title: Copy.insightsNoData, message: Copy.insightsNoDataHint)
+                            .glassCard()
                     }
-                    
-                    // Delete all data button
-                    Button(Copy.insightsDeleteAll) {
-                        deleteAllData()
-                    }
-                    .buttonStyle(.plain)
-                    .font(DesignTokens.Typography.caption)
-                    .foregroundColor(DesignTokens.Colors.warning)
-                    .padding(.horizontal, DesignTokens.Spacing.xl)
+                    focusOnlyCard
+                    privacyFooter
                 } else {
-                    // Opt-in prompt
-                    VStack(spacing: DesignTokens.Spacing.md) {
-                        Image(systemName: "lock.shield")
-                            .font(.system(size: 48))
-                            .foregroundColor(DesignTokens.Colors.accent)
-                        
-                        Text(Copy.insightsOptIn)
-                            .font(DesignTokens.Typography.body)
-                            .foregroundColor(DesignTokens.Colors.textSecondary)
-                            .multilineTextAlignment(.center)
-                        
-                        Text(Copy.insightsPrivacy)
-                            .font(DesignTokens.Typography.caption)
-                            .foregroundColor(DesignTokens.Colors.success)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, DesignTokens.Spacing.xxl)
+                    optInCard
+                    focusOnlyCard
                 }
             }
-            .padding(.vertical, DesignTokens.Spacing.xl)
+            .padding(DesignTokens.Spacing.xl)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
-        .onAppear {
-            loadInsights()
-        }
-    }
-    
-    private func loadInsights() {
-        guard tracker.isEnabled else { return }
-        
-        insights = (try? tracker.getInsights(from: modelContext, days: 7)) ?? []
-    }
-    
-    private func deleteAllData() {
-        let descriptor = FetchDescriptor<UsageSample>()
-        if let samples = try? modelContext.fetch(descriptor) {
-            for sample in samples {
-                modelContext.delete(sample)
+        .onAppear(perform: reload)
+        .onChange(of: rangeDays) { _, _ in reload() }
+        .onChange(of: tracker.revision) { _, _ in reload() }
+        .onChange(of: tracker.isEnabled) { _, _ in reload() }
+        .alert(Copy.insightsDeleteConfirm, isPresented: $confirmDelete) {
+            Button(Copy.cancel, role: .cancel) {}
+            Button(Copy.insightsDeleteAll, role: .destructive) {
+                tracker.deleteAllData()
+                reload()
             }
-            try? modelContext.save()
+        } message: {
+            Text(Copy.insightsDeleteMessage)
         }
-        insights = []
     }
-}
 
-// Insight card
-struct InsightCard: View {
-    let insight: UsageInsight
-    
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-            HStack {
-                Image(systemName: iconName)
-                    .foregroundColor(DesignTokens.Colors.accent)
-                
-                Text(insight.title)
-                    .font(DesignTokens.Typography.bodyBold)
-                    .foregroundColor(DesignTokens.Colors.textPrimary)
-            }
-            
-            Text(insight.observation)
-                .font(DesignTokens.Typography.body)
-                .foregroundColor(DesignTokens.Colors.textSecondary)
+    private func reload() {
+        guard tracker.isEnabled else { report = nil; return }
+        let segments = tracker.segments(in: modelContext, days: rangeDays)
+        let focus = sessions.compactMap { s -> FocusSegment? in
+            guard s.completed else { return nil }
+            return FocusSegment(start: s.startTime, duration: s.actualDuration)
         }
-        .padding(DesignTokens.Spacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DesignTokens.Colors.surface)
-        .cornerRadius(DesignTokens.CornerRadius.md)
+        report = UsageInsightsEngine.report(
+            samples: segments,
+            focus: focus,
+            comebackTasks: comebackTasks.count,
+            days: rangeDays
+        )
     }
-    
-    private var iconName: String {
-        switch insight.type {
-        case .pattern: return "sparkles"
-        case .topApp: return "app.fill"
-        case .recovery: return "arrow.triangle.2.circlepath"
+
+    // MARK: - Sections
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(Copy.insightsTitle)
+                .font(DesignTokens.Typography.hero)
+            Label(Copy.insightsPrivacy, systemImage: "lock.fill")
+                .font(DesignTokens.Typography.callout)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+        }
+    }
+
+    private var optInCard: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
+            Label(Copy.insightsOptInTitle, systemImage: "sparkles")
+                .font(DesignTokens.Typography.title3)
+            Text(Copy.insightsOptIn)
+                .font(DesignTokens.Typography.body)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+            VStack(alignment: .leading, spacing: 6) {
+                Label(Copy.insightsStores, systemImage: "checkmark.circle")
+                Label(Copy.insightsNeverStores, systemImage: "xmark.circle")
+                Label(Copy.insightsNoPermission, systemImage: "hand.raised")
+                Label(Copy.insightsRetention, systemImage: "clock.arrow.circlepath")
+            }
+            .font(DesignTokens.Typography.callout)
+            .foregroundStyle(DesignTokens.Colors.textSecondary)
+            Button(Copy.insightsTurnOn) { tracker.isEnabled = true }
+                .buttonStyle(PrimaryButtonStyle())
+                .frame(width: 220)
+        }
+        .glassCard(padding: DesignTokens.Spacing.lg)
+    }
+
+    private var controls: some View {
+        HStack(spacing: DesignTokens.Spacing.md) {
+            Picker("", selection: $rangeDays) {
+                Text(Copy.insightsRangeToday).tag(1)
+                Text(Copy.insightsRangeWeek).tag(7)
+                Text(Copy.insightsRangeMonth).tag(30)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 280)
+
+            Spacer()
+
+            if tracker.isPaused {
+                Button(Copy.insightsResume) { tracker.resume() }
+                    .buttonStyle(SoftButtonStyle())
+            } else {
+                Button(Copy.insightsPauseHour) { tracker.pause() }
+                    .buttonStyle(SoftButtonStyle(tint: DesignTokens.Colors.textSecondary))
+            }
+        }
+    }
+
+    private func observations(_ report: UsageReport) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            SectionHeader(title: Copy.insightsNoticed)
+            if report.observations.isEmpty {
+                Text(Copy.insightsNoData)
+                    .font(DesignTokens.Typography.body)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+            }
+            ForEach(report.observations) { obs in
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: icon(for: obs.kind))
+                        .foregroundStyle(DesignTokens.Colors.accent)
+                        .frame(width: 20)
+                    Text(obs.text)
+                        .font(DesignTokens.Typography.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Text(String(format: Copy.insightsTracked, Format.minutes(report.totalTracked)))
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textTertiary)
+                .padding(.top, 4)
+        }
+        .glassCard(padding: DesignTokens.Spacing.lg)
+    }
+
+    private func rhythmChart(_ report: UsageReport) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            SectionHeader(title: Copy.insightsRhythm, subtitle: Copy.insightsRhythmHint)
+            Chart(report.hourly) { bucket in
+                BarMark(
+                    x: .value(Copy.insightsHour, bucket.hour),
+                    y: .value(Copy.insightsMinutes, bucket.duration / 60 / Double(max(1, report.activeDays)))
+                )
+                .foregroundStyle(DesignTokens.Colors.accentGradient)
+                .cornerRadius(3)
+            }
+            .chartXScale(domain: 0...23)
+            .chartXAxis {
+                AxisMarks(values: [0, 6, 12, 18, 23]) { value in
+                    AxisGridLine()
+                    AxisValueLabel {
+                        if let hour = value.as(Int.self) { Text(UsageInsightsEngine.hourLabel(hour)) }
+                    }
+                }
+            }
+            .frame(height: 160)
+        }
+        .glassCard(padding: DesignTokens.Spacing.lg)
+    }
+
+    private func topApps(_ report: UsageReport) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            SectionHeader(title: Copy.insightsWhereTimeWent, subtitle: Copy.insightsExcludeHint)
+            ForEach(report.topApps) { app in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(app.appName).font(DesignTokens.Typography.callout)
+                        Spacer()
+                        Text(Format.minutes(app.duration))
+                            .font(DesignTokens.Typography.caption.monospacedDigit())
+                            .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    }
+                    GeometryReader { geo in
+                        Capsule()
+                            .fill(DesignTokens.Colors.accent.opacity(0.55))
+                            .frame(width: max(4, geo.size.width * app.share))
+                    }
+                    .frame(height: 5)
+                }
+                .contextMenu {
+                    Button(String(format: Copy.insightsExcludeApp, app.appName)) {
+                        tracker.exclude(bundleID: app.bundleID)
+                    }
+                }
+            }
+        }
+        .glassCard(padding: DesignTokens.Spacing.lg)
+    }
+
+    /// Focus time is shown even with app tracking off: it's Yapi's own data.
+    @ViewBuilder
+    private var focusOnlyCard: some View {
+        let weekAgo = Calendar.current.date(byAdding: .day, value: -7, to: Date()) ?? Date()
+        let recent = sessions.filter { $0.completed && $0.startTime >= weekAgo }
+        if !recent.isEmpty || !comebackTasks.isEmpty {
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+                SectionHeader(title: Copy.insightsYapiOwn)
+                if !recent.isEmpty {
+                    Label(String(format: Copy.obsFocus, Format.minutes(recent.reduce(0) { $0 + $1.actualDuration }), recent.count),
+                          systemImage: "timer")
+                }
+                if !comebackTasks.isEmpty {
+                    Label(String(format: Copy.obsComeback, comebackTasks.count), systemImage: "arrow.uturn.left.circle")
+                }
+            }
+            .font(DesignTokens.Typography.body)
+            .glassCard(padding: DesignTokens.Spacing.lg)
+        }
+    }
+
+    private var privacyFooter: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            Text(Copy.insightsStores)
+            Text(Copy.insightsNeverStores)
+            Text(Copy.insightsRetention)
+            if tracker.excludedBundleIDs.count > 3 {
+                Text(String(format: Copy.insightsExcludedCount, tracker.excludedBundleIDs.count - 3))
+            }
+            HStack {
+                Button(Copy.insightsTurnOff) { tracker.isEnabled = false }
+                    .buttonStyle(SoftButtonStyle(tint: DesignTokens.Colors.textSecondary))
+                Button(Copy.insightsDeleteAll) { confirmDelete = true }
+                    .buttonStyle(SoftButtonStyle(tint: DesignTokens.Colors.warm))
+            }
+            .padding(.top, 4)
+        }
+        .font(DesignTokens.Typography.caption)
+        .foregroundStyle(DesignTokens.Colors.textTertiary)
+    }
+
+    private func icon(for kind: UsageObservation.Kind) -> String {
+        switch kind {
+        case .rhythm: return "sun.and.horizon"
+        case .stretch: return "water.waves"
+        case .switching: return "arrow.left.arrow.right"
+        case .focus: return "timer"
+        case .comeback: return "arrow.uturn.left.circle"
+        case .apps: return "square.grid.2x2"
         }
     }
 }

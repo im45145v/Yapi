@@ -1,115 +1,93 @@
 import Foundation
 import SwiftData
 
-class PersistenceController {
+final class PersistenceController {
     static let shared = PersistenceController()
-    
-    // MARK: - Export Data
-    
+
+    // MARK: - Export
+
+    /// Writes everything to a JSON file the person can keep. Returns its URL.
     func exportAllData(from container: ModelContainer) throws -> URL {
         let context = ModelContext(container)
-        
-        var exportData: [String: Any] = [:]
-        exportData["exportDate"] = ISO8601DateFormatter().string(from: Date())
-        exportData["version"] = "1.0"
-        
-        // Export tasks
-        let taskDescriptor = FetchDescriptor<Task>()
-        let tasks = try context.fetch(taskDescriptor)
-        exportData["tasks"] = tasks.map { taskToDict($0) }
-        
-        // Export folders
-        let folderDescriptor = FetchDescriptor<Folder>()
-        let folders = try context.fetch(folderDescriptor)
-        exportData["folders"] = folders.map { folderToDict($0) }
-        
-        // Export journal entries
-        let journalDescriptor = FetchDescriptor<JournalEntry>()
-        let journalEntries = try context.fetch(journalDescriptor)
-        exportData["journalEntries"] = journalEntries.map { journalToDict($0) }
-        
-        // Export focus sessions
-        let sessionDescriptor = FetchDescriptor<FocusSession>()
-        let sessions = try context.fetch(sessionDescriptor)
-        exportData["focusSessions"] = sessions.map { sessionToDict($0) }
-        
-        // Create JSON file
-        let jsonData = try JSONSerialization.data(withJSONObject: exportData, options: .prettyPrinted)
-        
-        let fileName = "Yapi-Export-\(Date().timeIntervalSince1970).json"
-        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
-        try jsonData.write(to: tempURL)
-        
-        return tempURL
+        let iso = ISO8601DateFormatter()
+
+        var export: [String: Any] = [
+            "exportDate": iso.string(from: Date()),
+            "app": "Yapi",
+            "version": "2"
+        ]
+        export["tasks"] = try context.fetch(FetchDescriptor<TaskItem>()).map { taskToDict($0, iso) }
+        export["folders"] = try context.fetch(FetchDescriptor<Folder>()).map(folderToDict)
+        export["journalEntries"] = try context.fetch(FetchDescriptor<JournalEntry>()).map { journalToDict($0, iso) }
+        export["focusSessions"] = try context.fetch(FetchDescriptor<FocusSession>()).map { sessionToDict($0, iso) }
+        export["usageSamples"] = try context.fetch(FetchDescriptor<UsageSample>()).map { usageToDict($0, iso) }
+
+        let json = try JSONSerialization.data(withJSONObject: export, options: [.prettyPrinted, .sortedKeys])
+        let stamp = DateFormatter()
+        stamp.dateFormat = "yyyy-MM-dd-HHmm"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Yapi-Export-\(stamp.string(from: Date())).json")
+        try json.write(to: url)
+        return url
     }
-    
-    // MARK: - Delete All Data
-    
+
+    // MARK: - Delete all
+
+    /// Deletes every task, person, journal entry (and its audio), focus session
+    /// and usage sample, then puts the default folders back.
     func deleteAllData(from container: ModelContainer) throws {
         let context = ModelContext(container)
-        
-        // Delete all tasks
-        try context.delete(model: Task.self)
-        
-        // Delete all folders
-        try context.delete(model: Folder.self)
-        
-        // Delete all people
-        try context.delete(model: Person.self)
-        
-        // Delete all journal entries
-        try context.delete(model: JournalEntry.self)
-        
-        // Delete all focus sessions
-        try context.delete(model: FocusSession.self)
-        
-        // Delete all usage samples
-        try context.delete(model: UsageSample.self)
-        
+        // Object-by-object for models with relationships (batch delete can trip
+        // over relationship inverses); batch delete for the flat ones.
+        try context.fetch(FetchDescriptor<FocusSession>()).forEach { context.delete($0) }
+        try context.fetch(FetchDescriptor<TaskItem>()).forEach { context.delete($0) }
+        try context.fetch(FetchDescriptor<Person>()).forEach { context.delete($0) }
         try context.save()
+        try context.delete(model: JournalEntry.self)
+        try context.delete(model: UsageSample.self)
+        try context.delete(model: Folder.self)
+        try context.save()
+        JournalStorage.deleteAllAudio()
+        try seedDefaultFolders(to: container)
     }
-    
-    // MARK: - Seed Default Data
-    
+
+    // MARK: - Seed
+
     func seedDefaultFolders(to container: ModelContainer) throws {
         let context = ModelContext(container)
-        
-        // Check if folders already exist
-        let descriptor = FetchDescriptor<Folder>()
-        let existing = try context.fetch(descriptor)
-        
-        guard existing.isEmpty else { return }
-        
-        // Add default folders
-        for folder in Folder.defaultFolders {
+        let existing = try context.fetchCount(FetchDescriptor<Folder>())
+        guard existing == 0 else { return }
+        for folder in Folder.makeDefaults() {
             context.insert(folder)
         }
-        
         try context.save()
     }
-    
-    // MARK: - Helper Methods
-    
-    private func taskToDict(_ task: Task) -> [String: Any] {
+
+    // MARK: - Helpers
+
+    private func taskToDict(_ task: TaskItem, _ iso: ISO8601DateFormatter) -> [String: Any] {
         var dict: [String: Any] = [
             "id": task.id.uuidString,
             "title": task.title,
+            "rawInput": task.rawInput,
             "notes": task.notes,
-            "createdAt": ISO8601DateFormatter().string(from: task.createdAt),
+            "createdAt": iso.string(from: task.createdAt),
+            "durationMinutes": Int(task.duration / 60),
             "completed": task.completed,
             "markedAsHard": task.markedAsHard,
-            "returnCount": task.returnCount
+            "returnCount": task.returnCount,
+            "resting": task.isResting,
+            "people": task.people.map(\.name),
+            "parsedBy": task.parsedBy
         ]
-        
-        if let scheduledDate = task.scheduledDate {
-            dict["scheduledDate"] = ISO8601DateFormatter().string(from: scheduledDate)
-        }
-        
+        if let folder = task.inferredFolder { dict["folder"] = folder }
+        if let d = task.scheduledDate { dict["scheduledDate"] = iso.string(from: d) }
+        if let t = task.scheduledTime { dict["scheduledTime"] = iso.string(from: t) }
+        if let c = task.completedAt { dict["completedAt"] = iso.string(from: c) }
         return dict
     }
-    
+
     private func folderToDict(_ folder: Folder) -> [String: Any] {
-        return [
+        [
             "id": folder.id.uuidString,
             "name": folder.name,
             "colorHex": folder.colorHex,
@@ -117,35 +95,38 @@ class PersistenceController {
             "keywords": folder.keywords
         ]
     }
-    
-    private func journalToDict(_ entry: JournalEntry) -> [String: Any] {
+
+    private func journalToDict(_ entry: JournalEntry, _ iso: ISO8601DateFormatter) -> [String: Any] {
         var dict: [String: Any] = [
             "id": entry.id.uuidString,
-            "timestamp": ISO8601DateFormatter().string(from: entry.timestamp),
-            "text": entry.text
+            "timestamp": iso.string(from: entry.timestamp),
+            "text": entry.text,
+            "durationSeconds": Int(entry.duration)
         ]
-        
-        if let audioURL = entry.audioFileURL {
-            dict["audioFileURL"] = audioURL
-        }
-        
+        if let name = entry.audioFileName { dict["audioFile"] = name }
         return dict
     }
-    
-    private func sessionToDict(_ session: FocusSession) -> [String: Any] {
+
+    private func sessionToDict(_ session: FocusSession, _ iso: ISO8601DateFormatter) -> [String: Any] {
         var dict: [String: Any] = [
             "id": session.id.uuidString,
-            "startTime": ISO8601DateFormatter().string(from: session.startTime),
+            "startTime": iso.string(from: session.startTime),
             "intent": session.intent,
-            "plannedDuration": session.plannedDuration,
-            "actualDuration": session.actualDuration,
+            "plannedMinutes": Int(session.plannedDuration / 60),
+            "actualMinutes": Int(session.actualDuration / 60),
             "completed": session.completed
         ]
-        
-        if let endTime = session.endTime {
-            dict["endTime"] = ISO8601DateFormatter().string(from: endTime)
-        }
-        
+        if let end = session.endTime { dict["endTime"] = iso.string(from: end) }
+        if let title = session.task?.title { dict["task"] = title }
         return dict
+    }
+
+    private func usageToDict(_ sample: UsageSample, _ iso: ISO8601DateFormatter) -> [String: Any] {
+        [
+            "start": iso.string(from: sample.timestamp),
+            "app": sample.appName,
+            "bundleID": sample.bundleIdentifier,
+            "seconds": Int(sample.durationSeconds)
+        ]
     }
 }

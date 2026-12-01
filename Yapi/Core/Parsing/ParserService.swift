@@ -1,85 +1,74 @@
 import Foundation
+import SwiftUI
 
-// Parser service that manages parsing priority:
-// 1. On-device Foundation Models (when available) - PRIMARY
-// 2. Rule-based parser (always available) - FALLBACK
-// 3. Remote API (optional, off by default) - USER OPT-IN ONLY
+/// Parsing priority:
+/// 1. Rule-based, instantly, on every keystroke (always available, no key).
+/// 2. On-device Apple Foundation Models refines it when available (PRIMARY
+///    understanding, still fully on this Mac).
+/// 3. Remote API: not wired in. Off by default and not exposed in the UI.
+///
+/// Capture never waits on any of this: saving works with whatever is ready.
+@MainActor
+final class ParserService: ObservableObject {
+    static let onDeviceEnabledKey = "yapi.parser.onDeviceEnabled"
 
-class ParserService: ObservableObject {
-    @Published var currentParser: String = "Checking..."
-    @Published var useRemoteAPI: Bool = false // OFF by default
-    
-    private var onDeviceParser: OnDeviceLLMParser
-    private var ruleBasedParser: RuleBasedParser
-    private var remoteParser: RemoteLLMParser
-    
-    init(folders: [Folder]) {
-        self.onDeviceParser = OnDeviceLLMParser()
-        self.ruleBasedParser = RuleBasedParser(folders: folders)
-        self.remoteParser = RemoteLLMParser()
-        
-        updateCurrentParser()
+    @Published private(set) var status: OnDeviceModelStatus = .unknown
+    @Published private(set) var lastSource: ParseSource = .rules
+    @Published private(set) var isRefining = false
+
+    private let rules = RuleBasedParser()
+    private let onDevice = OnDeviceLLMParser()
+
+    init() {
+        if UserDefaults.standard.object(forKey: Self.onDeviceEnabledKey) == nil {
+            UserDefaults.standard.set(true, forKey: Self.onDeviceEnabledKey)
+        }
+        refreshStatus()
     }
-    
-    func parse(_ input: String) async throws -> ParsedTaskData {
-        // Priority 1: On-device AI (when available and supported)
-        if onDeviceParser.isAvailable {
-            do {
-                let result = try await onDeviceParser.parse(input)
-                await MainActor.run {
-                    currentParser = onDeviceParser.parserName
-                }
-                return result
-            } catch {
-                // Fall through to rule-based if on-device fails
-                print("On-device parsing failed, falling back to rule-based: \(error)")
-            }
-        }
-        
-        // Priority 2: Rule-based (always available)
-        // This is the guaranteed fallback - no API key required
-        let result = try await ruleBasedParser.parse(input)
-        await MainActor.run {
-            currentParser = ruleBasedParser.parserName
-        }
-        return result
-        
-        // Note: Remote API parser is NOT in the automatic chain.
-        // It must be explicitly enabled by the user via useRemoteAPI toggle.
+
+    var onDeviceEnabled: Bool {
+        UserDefaults.standard.bool(forKey: Self.onDeviceEnabledKey)
     }
-    
-    // Optional: Parse with remote API if user explicitly enabled it
-    func parseWithRemoteAPI(_ input: String) async throws -> ParsedTaskData {
-        guard useRemoteAPI else {
-            throw ParserError.unavailable
-        }
-        
-        guard remoteParser.isAvailable else {
-            throw ParserError.unavailable
-        }
-        
-        return try await remoteParser.parse(input)
+
+    func refreshStatus() {
+        status = onDeviceEnabled ? OnDeviceLLMParser.systemStatus() : .turnedOffInYapi
     }
-    
-    private func updateCurrentParser() {
-        if onDeviceParser.isAvailable {
-            currentParser = onDeviceParser.parserName
-        } else {
-            currentParser = ruleBasedParser.parserName
+
+    func prewarm() {
+        refreshStatus()
+        if status.isAvailable { OnDeviceLLMParser.prewarm() }
+    }
+
+    /// Instant rule parse for live chips.
+    func quickParse(_ input: String) -> ParsedTaskData {
+        rules.parseNow(input)
+    }
+
+    /// Best available parse. Falls back to rules on any problem; never throws.
+    func refine(_ input: String, base: ParsedTaskData? = nil) async -> ParsedTaskData {
+        let rulesResult = base ?? rules.parseNow(input)
+        refreshStatus()
+        guard status.isAvailable else {
+            lastSource = .rules
+            return rulesResult
+        }
+        isRefining = true
+        defer { isRefining = false }
+        do {
+            let refined = try await onDevice.refine(input, rules: rulesResult)
+            lastSource = .onDevice
+            return refined
+        } catch {
+            lastSource = .rules
+            return rulesResult
         }
     }
-    
+
+    /// The parser chain in priority order, for Settings.
     var availableParsers: [String] {
-        var parsers = [ruleBasedParser.parserName] // Always available
-        
-        if onDeviceParser.isAvailable {
-            parsers.insert(onDeviceParser.parserName, at: 0) // Preferred
-        }
-        
-        if useRemoteAPI && remoteParser.isAvailable {
-            parsers.append(remoteParser.parserName + " (Optional)")
-        }
-        
-        return parsers
+        var list: [String] = []
+        if status.isAvailable { list.append(onDevice.parserName) }
+        list.append(rules.parserName)
+        return list
     }
 }

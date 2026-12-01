@@ -1,0 +1,127 @@
+import Foundation
+import SwiftData
+
+/// A captured task.
+///
+/// Named `TaskItem` (not `Task`) on purpose: a SwiftData model called `Task`
+/// shadows Swift Concurrency's `Task`, which breaks every `Task { ... }` in the app.
+@Model
+final class TaskItem {
+    var id: UUID = UUID()
+    var title: String = ""
+    var notes: String = ""
+    /// Exactly what the user typed or said. Never shown as a correction, only kept.
+    var rawInput: String = ""
+    var createdAt: Date = Date()
+
+    /// The day this belongs to (start of day) when only a day is known.
+    var scheduledDate: Date?
+    /// The exact start time, when a time was said or picked.
+    var scheduledTime: Date?
+    /// Expected length in seconds, buffer included.
+    var duration: TimeInterval = 1800
+
+    var completed: Bool = false
+    var completedAt: Date?
+
+    // Pet reactions + positive "you came back" framing
+    var markedAsHard: Bool = false
+    var returnCount: Int = 0
+
+    // Parsed metadata
+    var inferredFolder: String?
+    @Relationship(deleteRule: .nullify, inverse: \Person.tasks) var people: [Person] = []
+    /// Inverse of FocusSession.task, so deleting a task cleanly detaches its sessions.
+    @Relationship(deleteRule: .nullify, inverse: \FocusSession.task) var focusSessions: [FocusSession] = []
+    /// Which parser produced the current fields: "on-device", "rules" or "you".
+    var parsedBy: String = "rules"
+    /// Set when the user edited the chips in the capture panel, so a later
+    /// background refinement never overwrites their choice.
+    var userEditedFields: Bool = false
+
+    // Return-after-absence ranking
+    var lastTouchedAt: Date = Date()
+
+    /// Old undated tasks quietly rest instead of piling up as "overdue".
+    var isResting: Bool = false
+
+    init(
+        title: String,
+        notes: String = "",
+        rawInput: String = "",
+        scheduledDate: Date? = nil,
+        scheduledTime: Date? = nil,
+        duration: TimeInterval = 1800,
+        inferredFolder: String? = nil
+    ) {
+        self.id = UUID()
+        self.title = title
+        self.notes = notes
+        self.rawInput = rawInput.isEmpty ? title : rawInput
+        self.createdAt = Date()
+        self.scheduledDate = scheduledDate
+        self.scheduledTime = scheduledTime
+        self.duration = duration
+        self.completed = false
+        self.markedAsHard = false
+        self.returnCount = 0
+        self.inferredFolder = inferredFolder
+        self.people = []
+        self.lastTouchedAt = Date()
+        self.isResting = false
+    }
+
+    var hasDeadline: Bool { scheduledDate != nil || scheduledTime != nil }
+
+    /// The day this task lives on, if any.
+    var day: Date? {
+        if let scheduledTime { return Calendar.current.startOfDay(for: scheduledTime) }
+        if let scheduledDate { return Calendar.current.startOfDay(for: scheduledDate) }
+        return nil
+    }
+
+    var endTime: Date? { scheduledTime?.addingTimeInterval(duration) }
+
+    func isOn(day: Date) -> Bool {
+        guard let mine = self.day else { return false }
+        return Calendar.current.isDate(mine, inSameDayAs: day)
+    }
+
+    func touch() { lastTouchedAt = Date() }
+
+    func incrementReturn() {
+        returnCount += 1
+        touch()
+    }
+
+    func complete() {
+        completed = true
+        completedAt = Date()
+        touch()
+    }
+
+    func reopen() {
+        completed = false
+        completedAt = nil
+        touch()
+    }
+
+    /// Moves the task to tomorrow, keeping the same clock time if it had one.
+    func moveToTomorrow() {
+        let cal = Calendar.current
+        if let time = scheduledTime {
+            let base = max(time, Date())
+            var comps = cal.dateComponents([.hour, .minute], from: time)
+            let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: base)) ?? base
+            comps.year = cal.component(.year, from: tomorrow)
+            comps.month = cal.component(.month, from: tomorrow)
+            comps.day = cal.component(.day, from: tomorrow)
+            scheduledTime = cal.date(from: comps)
+            scheduledDate = scheduledTime.map { cal.startOfDay(for: $0) }
+        } else {
+            scheduledDate = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: Date()))
+        }
+        isResting = false
+        touch()
+    }
+}

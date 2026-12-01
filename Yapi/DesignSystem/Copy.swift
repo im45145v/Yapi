@@ -1,99 +1,241 @@
 import Foundation
 
-// All user-facing copy in one place
-// Tone: calm, warm, plain sentences, no guilt, no moralizing
-// Never: "lazy", "wasted", "failed", "behind", "procrastinated", "should"
-// Always: continue (not restart), effort counts, permission explicit
+// Every user-facing string lives here.
+//
+// Tone: calm, warm, plain sentences. Short. No guilt, no moralising.
+// Never use: "lazy", "wasted", "failed", "behind", "overdue", "should",
+// "streak", "procrastinated", "unproductive".
+// Always: continuing (not restarting), effort counts, permission is explicit,
+// coming back is progress.
 
 enum Copy {
-    // MARK: - Return Flow
+    static let appName = "Yapi"
+    static let cancel = "Cancel"
+
+    // MARK: - Sections
+    static let sectionToday = "Today"
+    static let sectionFocus = "Focus"
+    static let sectionJournal = "Journal"
+    static let sectionPatterns = "Patterns"
+
+    // MARK: - Relative time
+    static let whenToday = "Today"
+    static let whenTomorrow = "Tomorrow"
+    static let relativeNow = "now"
+    static let relativeIn = "in %@"
+    static let relativeAgo = "%@ ago"
+    static let partMorning = "Morning"
+    static let partAfternoon = "Afternoon"
+    static let partEvening = "Evening"
+    static let partNight = "Night"
+
+    // MARK: - Return flow
     static let returnTitle = "Welcome back"
-    static let returnSubtitle = "Here's what matters most right now"
-    static let noTasksOnReturn = "You're all caught up. Take a breath."
+    static let returnSubtitle = "Good to see you. Here's what matters most right now."
+    static let noTasksOnReturn = "Nothing urgent is waiting. Take a breath."
+    static let returnRestNote = "Everything else can wait. It's all still here."
+    static let returnFirstStep = "Start small"
+    static let returnPeopleWaiting = "With %@"
     static let continueButton = "Continue"
-    
+
     // MARK: - Capture
     static let captureTitle = "What's on your mind?"
-    static let capturePlaceholder = "Type or speak..."
+    static let capturePlaceholder = "Type or speak. Messy is fine."
     static let captureButton = "Save"
+    static let captureSaved = "Saved"
+    static let hotkeyDisplay = "⌘⇧Space"
+    static let captureHotkeyHint = "⌘⇧Space · Esc to close"
     static let captureSpeechButton = "Speak"
-    static let captureSpeechRecording = "Listening..."
-    
+    static let captureSpeechRecording = "Listening… click to stop"
+    static let captureNoTime = "Any time"
+    static let captureStatusOnDevice = "Understood on this Mac"
+    static let captureStatusRulesFirst = "Quick guess now, on-device AI is tidying it"
+    static let captureStatusRules = "Quick guess, change anything"
+    static let captureStatusEdited = "Your choices are kept"
+    static let chipRemove = "Remove"
+    static let pickTodayEvening = "This evening"
+    static let pickTomorrowMorning = "Tomorrow morning"
+    static let pickTomorrow = "Tomorrow, any time"
+    static let pickThisWeekend = "This weekend"
+    static let pickNoTime = "No particular time"
+
     // MARK: - Tasks
     static let taskComplete = "Done"
-    static let taskMarkHard = "This was hard"
-    static let taskFirstStep = "Just start with..."
-    static let taskMoveToTomorrow = "It's okay to move this to tomorrow"
-    static let taskReturns = "You came back to this %d times" // Positive!
-    
+    static let taskUndo = "Undo"
+    static let taskMarkHard = "This one is hard"
+    static let taskUnmarkHard = "Not that hard after all"
+    static let taskMoveToTomorrow = "Move to tomorrow, that's okay"
+    static let taskRest = "Let it rest for now"
+    static let taskDelete = "Delete"
+    static let taskStartFocus = "Focus on this"
+    static let taskReturns = "You came back to this %d times"
+
     // MARK: - Timeline
     static let timelineTitle = "Today"
     static let timelineNowLine = "Now"
-    static let timelinePast = "Earlier"
+    static let timelineNoTimed = "Nothing with a time today. The day is open."
+    static let timelineAnyTime = "Any time today"
+    static let timelineSlippedNote = "A few from earlier days came along too"
     static let timelineUpcoming = "Coming up"
-    static let timelineNoTasks = "No tasks scheduled"
-    
-    // MARK: - Focus Session
-    static let focusStart = "Start focus session"
-    static let focusIntent = "I'm going to..."
-    static let focusInProgress = "You're working"
+    static let timelineMoreLater = "and %d more later"
+    static let timelineSomeday = "Whenever"
+    static let timelineDoneToday = "Done today"
+
+    // MARK: - Focus session (solo body doubling)
+    static let focusStart = "Sit with me for a bit?"
+    static let focusTaskPicker = "Working on"
+    static let focusNoTask = "Just focusing"
+    static let focusIntent = "I'm going to…"
+    static let focusIntentPlaceholder = "open the doc and write one line"
+    static let focusIntentHint = "A tiny first step is plenty."
+    static let focusDuration = "How long"
+    static let focusBegin = "Begin"
+    static let focusInProgress = "We're working"
+    static let focusTimeUp = "Time's up, keep going if you like"
+    static let focusRemaining = "left"
+    static let focusAddFive = "+5 min"
     static let focusEnd = "End session"
-    static let focusEndEarly = "Ending early is okay"
-    static let focusSummary = "You worked %@" // "12 minutes"
-    static let focusSummaryNoJudgment = "Every bit counts"
-    
-    // MARK: - Companion Pet
-    static let petCurious = "What are you working on?"
+    static let focusEndEarly = "Ending early is okay. Every bit counts."
+    static let focusSummary = "You worked %@"
+    static let focusSummaryNoJudgment = "That counts. Nice one."
+    static let focusMarkDone = "Mark it done"
+    static let focusAnotherRound = "Another round"
+    static let focusDone = "Close"
+
+    // MARK: - Companion pet
+    static let petIdle = "Here with you"
+    static let petCurious = "What are we doing?"
+    static let petWorking = "Working alongside you"
     static let petCheering = "You did it!"
-    static let petNapping = "Resting peacefully"
-    static let petWelcomeBack = "Good to see you again"
-    static let petNoDecay = "Your companion never leaves"
-    
-    // MARK: - Insights
+    static let petNapping = "Resting, still here"
+
+    // MARK: - Patterns (usage insights)
     static let insightsTitle = "Patterns"
-    static let insightsOptIn = "Track app usage to see your patterns"
-    static let insightsPrivacy = "Nothing leaves this Mac"
-    static let insightsNoData = "Check back after a few days"
-    static let insightsDeleteAll = "Delete all tracking data"
-    
+    static let insightsPrivacy = "Opt-in. Stays on this Mac. Delete it any time."
+    static let insightsOptInTitle = "See how your days tend to flow"
+    static let insightsOptIn = "Yapi can notice which app is in front, so it can show when you tend to settle in, your longest unbroken stretches, and where time went. Nothing is judged and nothing leaves this Mac."
+    static let insightsStores = "Keeps: app name, start time, how long."
+    static let insightsNeverStores = "Never: window titles, websites, files, keystrokes or screenshots."
+    static let insightsNoPermission = "Needs no extra permissions."
+    static let insightsRetention = "Older than 30 days is cleared automatically."
+    static let insightsTurnOn = "Turn on patterns"
+    static let insightsTurnOff = "Turn off"
+    static let insightsPauseHour = "Pause for an hour"
+    static let insightsResume = "Resume"
+    static let insightsRangeToday = "Today"
+    static let insightsRangeWeek = "7 days"
+    static let insightsRangeMonth = "30 days"
+    static let insightsNoticed = "Things Yapi noticed"
+    static let insightsTracked = "%@ noticed in this range"
+    static let insightsRhythm = "Your rhythm"
+    static let insightsRhythmHint = "Average minutes per hour of the day"
+    static let insightsHour = "Hour"
+    static let insightsMinutes = "Minutes"
+    static let insightsWhereTimeWent = "Where time went"
+    static let insightsExcludeHint = "Right-click an app to stop noticing it"
+    static let insightsExcludeApp = "Stop noticing %@ (and forget it)"
+    static let insightsExcludedCount = "%d apps are not noticed"
+    static let insightsYapiOwn = "From Yapi itself"
+    static let insightsNoData = "Nothing to show yet"
+    static let insightsNoDataHint = "Check back after you've used your Mac for a while."
+    static let insightsDeleteAll = "Delete pattern data"
+    static let insightsDeleteConfirm = "Delete all pattern data?"
+    static let insightsDeleteMessage = "This removes every app-usage record. Tasks, journal and focus sessions stay."
+
+    // Observations: curious, never judging
+    static let obsRhythm = "You tend to settle in during the %@."
+    static let obsStretch = "Your longest unbroken stretch was %@ in %@ (%@)."
+    static let obsSteadyHour = "Around %@ you switch apps the least. A good slot for something that needs quiet."
+    static let obsBusyHour = "Around %@ is your busiest hand-off time. Short tasks might fit there nicely."
+    static let obsFocus = "You gave %@ to focus sessions (%d of them)."
+    static let obsComeback = "You came back to %d tasks after stepping away. That's progress."
+    static let obsTopApp = "%@ held about %d%% of the time noticed."
+
     // MARK: - Journal
-    static let journalTitle = "Voice Notes"
+    static let journalTitle = "Journal"
+    static let journalDump = "A dump, not a metric. Say it, keep it, move on."
     static let journalRecord = "Record"
-    static let journalRecording = "Recording..."
-    static let journalStop = "Stop"
+    static let journalReady = "Ready when you are"
+    static let journalRecording = "Listening…"
+    static let journalListening = "Words will appear here as you talk."
+    static let journalNoTranscript = "Recording audio only. Allow Speech Recognition in System Settings for a transcript."
+    static let journalStop = "Stop and keep"
+    static let journalCancel = "Discard"
     static let journalNoEntries = "No notes yet"
-    static let journalDump = "This is a dump, not a metric"
-    
+    static let journalEmptyHint = "Record a thought or type one. It stays on this Mac."
+    static let journalTypePlaceholder = "Or just type something…"
+    static let journalSaveNote = "Keep"
+    static let journalSearch = "Search notes"
+    static let journalPlay = "Play"
+    static let journalPause = "Pause"
+    static let journalOnDevice = "Transcribed on this Mac"
+    static let journalAudioMissing = "Audio not found"
+    static let journalCopyText = "Copy text"
+    static let journalShowAudio = "Show audio in Finder"
+    static let journalDelete = "Delete note"
+    static let journalMicProblem = "Couldn't reach the microphone. Check System Settings → Privacy → Microphone."
+
+    // MARK: - Reminders
+    static let reminderHeadsUpTitle = "In %d minutes"
+    static let reminderLeave = "Time to leave"
+    static let reminderJoin = "Time to join"
+    static let reminderSubmit = "Time to send it off"
+    static let reminderGetReady = "Time to get ready"
+    static let reminderStart = "Time to start"
+
     // MARK: - Settings
-    static let settingsTitle = "Settings"
-    static let settingsHotkey = "Quick capture hotkey"
-    static let settingsLaunchAtLogin = "Launch at login"
+    static let settingsGeneral = "General"
+    static let settingsHotkey = "Quick capture"
+    static let settingsLaunchAtLogin = "Open Yapi when I log in"
+    static let settingsLoginItemProblem = "macOS didn't allow that right now. You can add Yapi in System Settings → General → Login Items."
+    static let settingsPet = "Show the companion"
     static let settingsNotifications = "Reminders"
-    static let settingsUsageTracking = "Usage patterns (opt-in)"
-    static let settingsParser = "Task parsing"
-    static let settingsParserOnDevice = "On-device AI (preferred)"
-    static let settingsParserRuleBased = "Rule-based (always available)"
-    static let settingsParserRemote = "Remote API (optional)"
-    static let settingsExportData = "Export all data"
+    static let settingsEnableReminders = "Turn on gentle reminders"
+    static let settingsRemindersOn = "Reminders are on"
+    static let settingsRemindersOff = "Reminders are off. You can allow them in System Settings → Notifications."
+    static let settingsRemindersHint = "Two steps for timed tasks: a soft heads-up, then a go-now."
+    static let settingsParser = "Understanding your tasks"
+    static let settingsParserOnDevice = "Use on-device AI when available"
+    static let settingsParserChain = "Order: %@"
+    static let settingsParserNoKey = "No API key, no account, no cost. Your words are never sent anywhere."
+    static let settingsCheckAgain = "Check again"
+    static let settingsUsageTracking = "Patterns"
+    static let settingsUsageToggle = "Notice which app is in front (opt-in)"
+    static let settingsData = "Your data"
+    static let settingsExportData = "Export everything as JSON"
+    static let settingsShowInFinder = "Show in Finder"
     static let settingsDeleteAll = "Delete all data"
-    static let settingsDeleteConfirm = "Are you sure? This cannot be undone."
-    
-    // MARK: - Permissions
-    static let permissionMicrophone = "Yapi needs microphone access for voice capture"
-    static let permissionNotifications = "Enable reminders to get gentle heads-up notifications"
-    static let permissionAccessibility = "Accessibility permission needed for global hotkey"
-    
+    static let settingsDeleteConfirm = "Delete everything?"
+    static let settingsDeleteMessage = "Tasks, people, journal notes and audio, focus sessions and patterns are removed from this Mac. This can't be undone."
+    static let settingsDeleted = "Everything was deleted. Fresh start."
+    static let settingsAbout = "About"
+    static let aboutName = "Yapi · Yet another pal inside"
+    static let aboutLine1 = "A calm planner for ADHD and neurodivergent brains."
+    static let aboutLine2 = "Local-first. Nothing leaves this Mac."
+
+    // MARK: - On-device AI status
+    static let parserStatusAvailable = "On-device AI is ready. Tasks are understood privately on this Mac."
+    static let parserStatusTurnedOff = "On-device AI is off. Quick rules handle parsing."
+    static let parserStatusNeedsMacOS = "On-device AI needs macOS 26 or later. Quick rules handle parsing for now."
+    static let parserStatusNotEligible = "This Mac can't run Apple Intelligence. Quick rules handle parsing, and that's fine."
+    static let parserStatusAIOff = "Turn on Apple Intelligence in System Settings to use on-device AI. Quick rules work meanwhile."
+    static let parserStatusNotReady = "The on-device model is still getting ready (downloading). Quick rules work meanwhile."
+    static let parserStatusNoSDK = "This build was made without the Foundation Models SDK (needs Xcode 26+). Quick rules handle parsing."
+    static let parserStatusUnknown = "On-device AI isn't available right now. Quick rules handle parsing."
+
     // MARK: - Errors
-    static let errorGeneric = "Something went wrong"
-    static let errorNoSpeech = "Speech recognition isn't available right now"
-    static let errorParsing = "Couldn't parse that. It's saved anyway."
-    
-    // MARK: - Menu Bar
-    static let menuBarNoTasks = "No tasks"
-    static let menuBarNext = "Next: %@"
-    static let menuBarNow = "Now: %@"
+    static let errorGeneric = "That didn't work. Nothing was lost."
+
+    // MARK: - Menu bar
+    static let menuBarNoTasks = "Nothing timed coming up. The day is open."
+    static let menuBarNowLabel = "Now"
+    static let menuBarNextLabel = "Next"
+    static let menuBarLeft = "%@ left"
+    static let menuBarWelcomeBack = "Welcome back. Good to see you."
     static let menuBarQuickCapture = "Quick capture"
-    static let menuBarOpenTimeline = "Open timeline"
-    static let menuBarSettings = "Settings"
+    static let menuBarOpenTimeline = "Open today"
+    static let menuBarStartFocus = "Start a focus session"
+    static let menuBarJournal = "Journal"
+    static let menuBarSettings = "Settings…"
     static let menuBarQuit = "Quit Yapi"
 }

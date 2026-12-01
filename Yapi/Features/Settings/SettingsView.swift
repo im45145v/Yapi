@@ -1,120 +1,120 @@
 import SwiftUI
 import SwiftData
 import ServiceManagement
+import UserNotifications
 
-// Settings view
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
-    @StateObject private var parserService: ParserService
-    @StateObject private var notificationService = NotificationService()
-    
-    @AppStorage("launchAtLogin") private var launchAtLogin = false
-    @State private var showingExportSheet = false
+    @StateObject private var parser = ParserService()
+    @ObservedObject private var notifications = NotificationService.shared
+    @ObservedObject private var tracker = UsageTracker.shared
+
+    @AppStorage(ParserService.onDeviceEnabledKey) private var onDeviceEnabled = true
+    @AppStorage(CompanionService.enabledKey) private var showPet = true
+    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var showingDeleteAlert = false
     @State private var exportURL: URL?
-    
-    init() {
-        _parserService = StateObject(wrappedValue: ParserService(folders: Folder.defaultFolders))
-    }
-    
+    @State private var message: String?
+
     var body: some View {
         Form {
-            // General
-            Section("General") {
+            Section(Copy.settingsGeneral) {
                 Toggle(Copy.settingsLaunchAtLogin, isOn: $launchAtLogin)
-                    .onChange(of: launchAtLogin) { _, newValue in
-                        setLaunchAtLogin(newValue)
-                    }
+                    .onChange(of: launchAtLogin) { _, newValue in setLaunchAtLogin(newValue) }
+                LabeledContent(Copy.settingsHotkey, value: Copy.hotkeyDisplay)
+                Toggle(Copy.settingsPet, isOn: $showPet)
             }
-            
-            // Notifications
-            Section("Notifications") {
-                VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-                    Toggle(Copy.settingsNotifications, isOn: .constant(notificationService.authorizationStatus == .authorized))
-                        .disabled(true)
-                    
-                    if notificationService.authorizationStatus == .notDetermined {
-                        Button("Enable Notifications") {
-                            Task {
-                                try? await notificationService.requestAuthorization()
-                            }
+
+            Section(Copy.settingsNotifications) {
+                if notifications.isAuthorized {
+                    Label(Copy.settingsRemindersOn, systemImage: "bell.badge")
+                } else if notifications.authorizationStatus == .notDetermined {
+                    Button(Copy.settingsEnableReminders) {
+                        Task { await notifications.requestAuthorization() }
+                    }
+                } else {
+                    Text(Copy.settingsRemindersOff)
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                }
+                Text(Copy.settingsRemindersHint)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+            }
+
+            Section(Copy.settingsParser) {
+                Toggle(Copy.settingsParserOnDevice, isOn: $onDeviceEnabled)
+                    .onChange(of: onDeviceEnabled) { _, _ in parser.refreshStatus() }
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: parser.status.isAvailable ? "sparkles" : "bolt")
+                        .foregroundStyle(parser.status.isAvailable ? DesignTokens.Colors.accent : DesignTokens.Colors.textSecondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(parser.status.message)
+                        Text(String(format: Copy.settingsParserChain, parser.availableParsers.joined(separator: " → ")))
+                            .font(DesignTokens.Typography.caption)
+                            .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    }
+                }
+                Text(Copy.settingsParserNoKey)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                Button(Copy.settingsCheckAgain) { parser.refreshStatus() }
+            }
+
+            Section(Copy.settingsUsageTracking) {
+                Toggle(Copy.settingsUsageToggle, isOn: $tracker.isEnabled)
+                Text(Copy.insightsStores)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+            }
+
+            Section(Copy.settingsData) {
+                Button(Copy.settingsExportData, action: exportData)
+                if let exportURL {
+                    HStack {
+                        Text(exportURL.lastPathComponent)
+                            .font(DesignTokens.Typography.caption)
+                            .foregroundStyle(DesignTokens.Colors.textSecondary)
+                            .textSelection(.enabled)
+                        Spacer()
+                        Button(Copy.settingsShowInFinder) {
+                            NSWorkspace.shared.activateFileViewerSelecting([exportURL])
                         }
                     }
-                    
-                    Text("Two-step gentle reminders (heads-up, then go-now)")
+                }
+                Button(Copy.settingsDeleteAll, role: .destructive) { showingDeleteAlert = true }
+                if let message {
+                    Text(message)
                         .font(DesignTokens.Typography.caption)
-                        .foregroundColor(DesignTokens.Colors.textSecondary)
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
                 }
             }
-            
-            // Task Parsing
-            Section("Task Parsing") {
-                VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
-                    Text("Current parser: \(parserService.currentParser)")
-                        .font(DesignTokens.Typography.body)
-                        .foregroundColor(DesignTokens.Colors.textPrimary)
-                    
-                    Text("Available: \(parserService.availableParsers.joined(separator: ", "))")
+
+            Section(Copy.settingsAbout) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(Copy.aboutName).font(DesignTokens.Typography.bodyBold)
+                    Text(Copy.aboutLine1)
                         .font(DesignTokens.Typography.caption)
-                        .foregroundColor(DesignTokens.Colors.textSecondary)
-                    
-                    Text("Priority: On-device AI (when available) → Rule-based (always available)")
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    Text(Copy.aboutLine2)
                         .font(DesignTokens.Typography.caption)
-                        .foregroundColor(DesignTokens.Colors.textTertiary)
-                    
-                    // Remote API toggle (optional, off by default)
-                    Toggle("Enable remote API parsing (optional)", isOn: $parserService.useRemoteAPI)
-                    
-                    if parserService.useRemoteAPI {
-                        Text("⚠️ Remote API requires configuration and costs money. Keep off unless needed.")
-                            .font(DesignTokens.Typography.caption)
-                            .foregroundColor(DesignTokens.Colors.warning)
-                    }
-                }
-            }
-            
-            // Data Management
-            Section("Data") {
-                Button(Copy.settingsExportData) {
-                    exportData()
-                }
-                
-                Button(Copy.settingsDeleteAll, role: .destructive) {
-                    showingDeleteAlert = true
-                }
-            }
-            
-            // About
-            Section("About") {
-                VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-                    Text("Yapi - Yet another pal inside")
-                        .font(DesignTokens.Typography.bodyBold)
-                    
-                    Text("An ADHD/neurodivergent-friendly task manager")
-                        .font(DesignTokens.Typography.caption)
-                        .foregroundColor(DesignTokens.Colors.textSecondary)
-                    
-                    Text("Local-first, privacy-focused, calm design")
-                        .font(DesignTokens.Typography.caption)
-                        .foregroundColor(DesignTokens.Colors.textTertiary)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
                 }
             }
         }
         .formStyle(.grouped)
-        .frame(width: 500, height: 600)
-        .alert(Copy.settingsDeleteConfirm, isPresented: $showingDeleteAlert) {
-            Button("Cancel", role: .cancel) {}
-            Button("Delete All", role: .destructive) {
-                deleteAllData()
-            }
+        .frame(width: 520, height: 640)
+        .onAppear {
+            parser.refreshStatus()
+            notifications.refresh()
         }
-        .sheet(isPresented: $showingExportSheet) {
-            if let url = exportURL {
-                ExportSheetView(url: url)
-            }
+        .alert(Copy.settingsDeleteConfirm, isPresented: $showingDeleteAlert) {
+            Button(Copy.cancel, role: .cancel) {}
+            Button(Copy.settingsDeleteAll, role: .destructive, action: deleteAllData)
+        } message: {
+            Text(Copy.settingsDeleteMessage)
         }
     }
-    
+
     private func setLaunchAtLogin(_ enabled: Bool) {
         do {
             if enabled {
@@ -123,64 +123,34 @@ struct SettingsView: View {
                 try SMAppService.mainApp.unregister()
             }
         } catch {
-            print("Launch at login error: \(error)")
+            message = Copy.settingsLoginItemProblem
+            launchAtLogin = SMAppService.mainApp.status == .enabled
         }
     }
-    
+
     private func exportData() {
-        guard let container = modelContext.container as? ModelContainer else { return }
-        
         do {
-            let url = try PersistenceController.shared.exportAllData(from: container)
-            exportURL = url
-            showingExportSheet = true
+            exportURL = try PersistenceController.shared.exportAllData(from: modelContext.container)
+            message = nil
         } catch {
-            print("Export error: \(error)")
+            message = Copy.errorGeneric
         }
     }
-    
+
     private func deleteAllData() {
-        guard let container = modelContext.container as? ModelContainer else { return }
-        
         do {
-            try PersistenceController.shared.deleteAllData(from: container)
+            try PersistenceController.shared.deleteAllData(from: modelContext.container)
+            UNUserNotificationCenterHelper.removeAll()
+            exportURL = nil
+            message = Copy.settingsDeleted
         } catch {
-            print("Delete error: \(error)")
+            message = Copy.errorGeneric
         }
     }
 }
 
-// Export sheet
-struct ExportSheetView: View {
-    let url: URL
-    @Environment(\.dismiss) private var dismiss
-    
-    var body: some View {
-        VStack(spacing: DesignTokens.Spacing.lg) {
-            Text("Data Exported")
-                .font(DesignTokens.Typography.title2)
-            
-            Text("Your data has been exported to:")
-                .font(DesignTokens.Typography.body)
-            
-            Text(url.path)
-                .font(DesignTokens.Typography.caption)
-                .foregroundColor(DesignTokens.Colors.textSecondary)
-                .textSelection(.enabled)
-                .padding(DesignTokens.Spacing.md)
-                .background(DesignTokens.Colors.surface)
-                .cornerRadius(DesignTokens.CornerRadius.md)
-            
-            Button("Show in Finder") {
-                NSWorkspace.shared.selectFile(url.path, inFileViewerRootedAtPath: url.deletingLastPathComponent().path)
-                dismiss()
-            }
-            
-            Button("Done") {
-                dismiss()
-            }
-        }
-        .padding(DesignTokens.Spacing.xl)
-        .frame(width: 400, height: 300)
+enum UNUserNotificationCenterHelper {
+    static func removeAll() {
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
     }
 }

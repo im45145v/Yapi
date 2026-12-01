@@ -3,17 +3,17 @@ import SwiftData
 
 @Model
 final class FocusSession {
-    var id: UUID
-    var task: Task?
-    var startTime: Date
+    var id: UUID = UUID()
+    var task: TaskItem?
+    var startTime: Date = Date()
     var endTime: Date?
-    var plannedDuration: TimeInterval // seconds
-    var actualDuration: TimeInterval // seconds
-    var intent: String // "I'm going to..."
-    var completed: Bool
-    var endedEarly: Bool
-    
-    init(task: Task?, intent: String, plannedDuration: TimeInterval) {
+    var plannedDuration: TimeInterval = 1500 // seconds
+    var actualDuration: TimeInterval = 0 // seconds
+    var intent: String = "" // "I'm going to..."
+    var completed: Bool = false
+    var endedEarly: Bool = false
+
+    init(task: TaskItem?, intent: String, plannedDuration: TimeInterval) {
         self.id = UUID()
         self.task = task
         self.intent = intent
@@ -23,16 +23,16 @@ final class FocusSession {
         self.completed = false
         self.endedEarly = false
     }
-    
+
     func end(early: Bool = false) {
-        endTime = Date()
-        actualDuration = endTime!.timeIntervalSince(startTime)
+        let now = Date()
+        endTime = now
+        actualDuration = now.timeIntervalSince(startTime)
         endedEarly = early
         completed = true
     }
-    
+
     var actualDurationFormatted: String {
-        let minutes = Int(actualDuration / 60)
-        return "\(minutes) minute\(minutes == 1 ? "" : "s")"
+        Format.minutes(actualDuration)
     }
 }

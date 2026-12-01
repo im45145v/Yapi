@@ -4,6 +4,8 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>Yapi</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -15,20 +17,20 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>LSUIElement</key>
-	<false/>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Yapi needs microphone access for voice capture and journal entries.</string>
+	<string>Yapi listens only while you are recording, for quick capture and voice journal notes. Audio stays on this Mac.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Yapi uses speech recognition to transcribe your voice notes and tasks.</string>
-	<key>NSUserNotificationsUsageDescription</key>
-	<string>Yapi sends gentle reminders for your upcoming tasks.</string>
-	<key>NSAppleEventsUsageDescription</key>
-	<string>Yapi needs this permission for the global hotkey (Cmd+Shift+Space) to work.</string>
+	<string>Yapi turns what you say into text, on this Mac whenever possible, so you don't have to type.</string>
 </dict>
 </plist>

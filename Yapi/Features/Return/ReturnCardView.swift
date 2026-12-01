@@ -1,131 +1,115 @@
 import SwiftUI
 import SwiftData
 
-// Feature 5: Return after absence
-// Welcome back card with top 3 tasks, no guilt
+/// Shown after a gap of 2+ days. Never says how long you were away, never
+/// counts what was missed. Just: good to see you, here are (at most) three things.
 struct ReturnCardView: View {
     @Environment(\.modelContext) private var modelContext
-    
-    @State private var topTasks: [Task] = []
+    @EnvironmentObject var companion: CompanionService
+    @AppStorage(CompanionService.enabledKey) private var showPet = true
+
+    @State private var topTasks: [TaskItem] = []
     let onDismiss: () -> Void
-    
+
     var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.lg) {
-            // Header
-            VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-                Text(Copy.returnTitle)
-                    .font(DesignTokens.Typography.title1)
-                    .foregroundColor(DesignTokens.Colors.textPrimary)
-                
-                Text(Copy.returnSubtitle)
-                    .font(DesignTokens.Typography.body)
-                    .foregroundColor(DesignTokens.Colors.textSecondary)
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(Copy.returnTitle)
+                        .font(DesignTokens.Typography.title2)
+                    Text(Copy.returnSubtitle)
+                        .font(DesignTokens.Typography.callout)
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                }
+                Spacer()
+                if showPet {
+                    Text(PetMood.happy.emoji).font(.system(size: 34))
+                }
             }
-            
-            // Top 3 tasks
+
             if topTasks.isEmpty {
                 Text(Copy.noTasksOnReturn)
                     .font(DesignTokens.Typography.body)
-                    .foregroundColor(DesignTokens.Colors.textSecondary)
-                    .padding(.vertical, DesignTokens.Spacing.xl)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
             } else {
-                VStack(spacing: DesignTokens.Spacing.md) {
+                VStack(spacing: DesignTokens.Spacing.sm) {
                     ForEach(topTasks) { task in
-                        ReturnTaskRow(task: task)
+                        ReturnTaskRow(task: task) { loadTopTasks() }
                     }
                 }
             }
-            
-            // Continue button
-            Button(action: onDismiss) {
-                Text(Copy.continueButton)
-                    .font(DesignTokens.Typography.bodyBold)
-                    .frame(maxWidth: .infinity)
-                    .padding(DesignTokens.Spacing.md)
-                    .background(DesignTokens.Colors.accent)
-                    .foregroundColor(.white)
-                    .cornerRadius(DesignTokens.CornerRadius.md)
+
+            HStack {
+                Text(Copy.returnRestNote)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textTertiary)
+                Spacer()
+                Button(Copy.continueButton, action: onDismiss)
+                    .buttonStyle(PrimaryButtonStyle())
+                    .frame(width: 140)
             }
-            .buttonStyle(.plain)
         }
-        .padding(DesignTokens.Spacing.xl)
-        .background(DesignTokens.Colors.surface)
-        .cornerRadius(DesignTokens.CornerRadius.lg)
-        .shadow(radius: 8)
-        .padding(.horizontal, DesignTokens.Spacing.xl)
+        .glassCard(radius: DesignTokens.CornerRadius.xl, padding: DesignTokens.Spacing.lg)
         .onAppear {
             loadTopTasks()
+            companion.reactToReturn()
         }
     }
-    
+
     private func loadTopTasks() {
-        let rankingService = RankingService()
-        topTasks = (try? rankingService.getTopTasksForReturn(from: modelContext)) ?? []
+        topTasks = (try? RankingService().getTopTasksForReturn(from: modelContext)) ?? []
     }
 }
 
-// Return task row
 struct ReturnTaskRow: View {
-    let task: Task
+    let task: TaskItem
+    let onChange: () -> Void
     @Environment(\.modelContext) private var modelContext
-    
+    @EnvironmentObject var appState: AppState
+
     var body: some View {
-        HStack(alignment: .top, spacing: DesignTokens.Spacing.md) {
-            // Priority indicator
+        HStack(alignment: .center, spacing: DesignTokens.Spacing.md) {
             Circle()
-                .fill(priorityColor)
+                .fill(DesignTokens.Colors.folder(task.inferredFolder))
                 .frame(width: 8, height: 8)
-                .padding(.top, 6)
-            
-            VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+
+            VStack(alignment: .leading, spacing: 3) {
                 Text(task.title)
                     .font(DesignTokens.Typography.body)
-                    .foregroundColor(DesignTokens.Colors.textPrimary)
-                
-                if let scheduledDate = task.scheduledDate {
-                    Text(formatDate(scheduledDate))
-                        .font(DesignTokens.Typography.caption)
-                        .foregroundColor(DesignTokens.Colors.textSecondary)
+                HStack(spacing: 8) {
+                    if !task.people.isEmpty {
+                        Text(String(format: Copy.returnPeopleWaiting, task.people.map(\.name).joined(separator: ", ")))
+                    }
+                    if task.returnCount > 0 {
+                        Text(String(format: Copy.taskReturns, task.returnCount))
+                            .foregroundStyle(DesignTokens.Colors.success)
+                    }
                 }
-                
-                // Return count (positive framing)
-                if task.returnCount > 0 {
-                    Text(String(format: Copy.taskReturns, task.returnCount))
-                        .font(DesignTokens.Typography.caption)
-                        .foregroundColor(DesignTokens.Colors.success)
-                }
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
             }
-            
+
             Spacer()
-            
-            // Complete button
-            Button(action: {
+
+            Button(Copy.returnFirstStep) {
+                task.incrementReturn()
+                try? modelContext.save()
+                appState.startFocus(on: task)
+            }
+            .buttonStyle(SoftButtonStyle())
+
+            Button {
                 task.complete()
                 try? modelContext.save()
-            }) {
+                onChange()
+            } label: {
                 Image(systemName: "checkmark.circle")
-                    .foregroundColor(DesignTokens.Colors.success)
+                    .foregroundStyle(DesignTokens.Colors.success)
             }
             .buttonStyle(.plain)
+            .help(Copy.taskComplete)
         }
-        .padding(DesignTokens.Spacing.md)
-        .background(DesignTokens.Colors.background)
-        .cornerRadius(DesignTokens.CornerRadius.md)
-    }
-    
-    private var priorityColor: Color {
-        if task.hasDeadline {
-            return DesignTokens.Colors.warning
-        } else if !task.people.isEmpty {
-            return DesignTokens.Colors.friends
-        } else {
-            return DesignTokens.Colors.accent
-        }
-    }
-    
-    private func formatDate(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        return formatter.string(from: date)
+        .padding(10)
+        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: DesignTokens.CornerRadius.md))
     }
 }

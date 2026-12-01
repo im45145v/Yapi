@@ -1,31 +1,26 @@
 import SwiftUI
 
-// Feature 6: Companion pet (light build)
-// Simple states: idle, curious, working, happy, napping
-// NO decay, NO punishment, NO death
+// Optional companion pet. Simple moods only.
+// NEVER decays, never gets sad, never leaves, never punishes.
 
-enum PetMood {
-    case idle
-    case curious
-    case working
-    case happy
-    case napping
-    
+enum PetMood: String {
+    case idle, curious, working, happy, napping
+
     var emoji: String {
         switch self {
         case .idle: return "🐱"
-        case .curious: return "🐱❓"
-        case .working: return "🐱💻"
-        case .happy: return "🐱✨"
-        case .napping: return "😴🐱"
+        case .curious: return "🐈"
+        case .working: return "🐈‍⬛"
+        case .happy: return "😸"
+        case .napping: return "😴"
         }
     }
-    
+
     var message: String {
         switch self {
-        case .idle: return "Here with you"
+        case .idle: return Copy.petIdle
         case .curious: return Copy.petCurious
-        case .working: return "Working together"
+        case .working: return Copy.petWorking
         case .happy: return Copy.petCheering
         case .napping: return Copy.petNapping
         }
@@ -34,70 +29,57 @@ enum PetMood {
 
 struct CompanionPetView: View {
     let mood: PetMood
-    @State private var isAnimating = false
-    
+    var showsMessage = true
+    @State private var bob = false
+
     var body: some View {
-        VStack(spacing: DesignTokens.Spacing.md) {
-            // Pet visual (placeholder - can be replaced with sprite/animation)
+        VStack(spacing: DesignTokens.Spacing.sm) {
             Text(mood.emoji)
-                .font(.system(size: 60))
-                .scaleEffect(isAnimating ? 1.1 : 1.0)
-                .animation(DesignTokens.Animation.spring(), value: isAnimating)
-            
-            Text(mood.message)
-                .font(DesignTokens.Typography.caption)
-                .foregroundColor(DesignTokens.Colors.textSecondary)
-        }
-        .onAppear {
-            // Gentle bounce animation
-            withAnimation(DesignTokens.Animation.spring()) {
-                isAnimating = true
-            }
-            
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                withAnimation(DesignTokens.Animation.spring()) {
-                    isAnimating = false
-                }
+                .font(.system(size: 54))
+                .offset(y: bob ? -3 : 3)
+                .animation(
+                    DesignTokens.Animation.reduceMotion ? nil : .easeInOut(duration: 1.8).repeatForever(autoreverses: true),
+                    value: bob
+                )
+                .accessibilityHidden(true)
+            if showsMessage {
+                Text(mood.message)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
             }
         }
+        .onAppear { bob = true }
     }
 }
 
-// Pet logic service
-class CompanionService: ObservableObject {
-    @Published var currentMood: PetMood = .idle
-    
-    // React to completed hard tasks
-    func reactToTaskCompletion(_ task: Task) {
-        if task.markedAsHard || task.returnCount > 2 {
-            currentMood = .happy
-            
-            // Return to idle after celebration
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-                self.currentMood = .idle
-            }
+/// App-wide pet state. Celebrates effort, then goes back to calm.
+final class CompanionService: ObservableObject {
+    static let shared = CompanionService()
+    static let enabledKey = "yapi.pet.enabled"
+
+    @Published private(set) var currentMood: PetMood = .idle
+    private var resetWork: DispatchWorkItem?
+
+    func reactToTaskCompletion(_ task: TaskItem) {
+        // Hard things and things you kept coming back to get the big reaction.
+        if task.markedAsHard || task.returnCount >= 2 {
+            show(.happy, for: 4)
+        } else {
+            show(.happy, for: 1.5)
         }
     }
-    
-    // React to focus session
-    func reactToFocusStart() {
-        currentMood = .working
-    }
-    
-    func reactToFocusEnd() {
-        currentMood = .happy
-        
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-            self.currentMood = .idle
-        }
-    }
-    
-    // React to return after absence
-    func reactToReturn() {
-        currentMood = .happy
-        
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-            self.currentMood = .idle
-        }
+
+    func reactToFocusStart() { show(.working, for: nil) }
+    func reactToFocusEnd() { show(.happy, for: 4) }
+    func reactToReturn() { show(.happy, for: 3) }
+    func rest() { show(.napping, for: nil) }
+
+    private func show(_ mood: PetMood, for seconds: TimeInterval?) {
+        resetWork?.cancel()
+        currentMood = mood
+        guard let seconds else { return }
+        let work = DispatchWorkItem { [weak self] in self?.currentMood = .idle }
+        resetWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 }
