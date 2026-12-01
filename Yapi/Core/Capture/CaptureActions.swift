@@ -127,8 +127,8 @@ enum CaptureActions {
         let taskCands = tasks.map { ItemMatcher.Candidate(id: $0.id, title: $0.title) }
         let habitCands = habits.map { ItemMatcher.Candidate(id: $0.id, title: $0.title) }
 
-        func task(_ id: UUID?) -> Target? { id.flatMap { id in tasks.first { $0.id == id } }.map { .task($0) } }
-        func habit(_ id: UUID?) -> Target? { id.flatMap { id in habits.first { $0.id == id } }.map { .habit($0) } }
+        func task(_ id: UUID?) -> Target? { id.flatMap { id in tasks.first { $0.id == id } }.map { Target.task($0) } }
+        func habit(_ id: UUID?) -> Target? { id.flatMap { id in habits.first { $0.id == id } }.map { Target.habit($0) } }
 
         switch command {
         case .complete(let q):
