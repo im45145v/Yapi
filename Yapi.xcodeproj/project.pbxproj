@@ -1,0 +1,485 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		1A000001 /* YapiApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000002 /* YapiApp.swift */; };
+		1A000003 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000004 /* AppDelegate.swift */; };
+		1A000005 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000006 /* AppState.swift */; };
+		1A000007 /* Task.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000008 /* Task.swift */; };
+		1A000009 /* Folder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A00000A /* Folder.swift */; };
+		1A00000B /* Person.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A00000C /* Person.swift */; };
+		1A00000D /* JournalEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A00000E /* JournalEntry.swift */; };
+		1A00000F /* FocusSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000010 /* FocusSession.swift */; };
+		1A000011 /* UsageSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000012 /* UsageSample.swift */; };
+		1A000013 /* PersistenceController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000014 /* PersistenceController.swift */; };
+		1A000015 /* TaskParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000016 /* TaskParser.swift */; };
+		1A000017 /* RuleBasedParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000018 /* RuleBasedParser.swift */; };
+		1A000019 /* OnDeviceLLMParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A00001A /* OnDeviceLLMParser.swift */; };
+		1A00001B /* RemoteLLMParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A00001C /* RemoteLLMParser.swift */; };
+		1A00001D /* ParserService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A00001E /* ParserService.swift */; };
+		1A00001F /* SpeechService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000020 /* SpeechService.swift */; };
+		1A000021 /* RankingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000022 /* RankingService.swift */; };
+		1A000023 /* UsageTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000024 /* UsageTracker.swift */; };
+		1A000025 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000026 /* NotificationService.swift */; };
+		1A000027 /* Copy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000028 /* Copy.swift */; };
+		1A000029 /* DesignTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A00002A /* DesignTokens.swift */; };
+		1A00002B /* CaptureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A00002C /* CaptureView.swift */; };
+		1A00002D /* MenuBarContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A00002E /* MenuBarContentView.swift */; };
+		1A00002F /* TimelineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000030 /* TimelineView.swift */; };
+		1A000031 /* ReturnCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000032 /* ReturnCardView.swift */; };
+		1A000033 /* FocusView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000034 /* FocusView.swift */; };
+		1A000035 /* CompanionPetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000036 /* CompanionPetView.swift */; };
+		1A000037 /* InsightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000038 /* InsightsView.swift */; };
+		1A000039 /* JournalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A00003A /* JournalView.swift */; };
+		1A00003B /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A00003C /* SettingsView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		1A000001 /* Yapi.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Yapi.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1A000002 /* YapiApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YapiApp.swift; sourceTree = "<group>"; };
+		1A000004 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		1A000006 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
+		1A000008 /* Task.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Task.swift; sourceTree = "<group>"; };
+		1A00000A /* Folder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Folder.swift; sourceTree = "<group>"; };
+		1A00000C /* Person.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Person.swift; sourceTree = "<group>"; };
+		1A00000E /* JournalEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalEntry.swift; sourceTree = "<group>"; };
+		1A000010 /* FocusSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusSession.swift; sourceTree = "<group>"; };
+		1A000012 /* UsageSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageSample.swift; sourceTree = "<group>"; };
+		1A000014 /* PersistenceController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistenceController.swift; sourceTree = "<group>"; };
+		1A000016 /* TaskParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskParser.swift; sourceTree = "<group>"; };
+		1A000018 /* RuleBasedParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuleBasedParser.swift; sourceTree = "<group>"; };
+		1A00001A /* OnDeviceLLMParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnDeviceLLMParser.swift; sourceTree = "<group>"; };
+		1A00001C /* RemoteLLMParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteLLMParser.swift; sourceTree = "<group>"; };
+		1A00001E /* ParserService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParserService.swift; sourceTree = "<group>"; };
+		1A000020 /* SpeechService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechService.swift; sourceTree = "<group>"; };
+		1A000022 /* RankingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RankingService.swift; sourceTree = "<group>"; };
+		1A000024 /* UsageTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageTracker.swift; sourceTree = "<group>"; };
+		1A000026 /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
+		1A000028 /* Copy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Copy.swift; sourceTree = "<group>"; };
+		1A00002A /* DesignTokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignTokens.swift; sourceTree = "<group>"; };
+		1A00002C /* CaptureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureView.swift; sourceTree = "<group>"; };
+		1A00002E /* MenuBarContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarContentView.swift; sourceTree = "<group>"; };
+		1A000030 /* TimelineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineView.swift; sourceTree = "<group>"; };
+		1A000032 /* ReturnCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReturnCardView.swift; sourceTree = "<group>"; };
+		1A000034 /* FocusView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusView.swift; sourceTree = "<group>"; };
+		1A000036 /* CompanionPetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionPetView.swift; sourceTree = "<group>"; };
+		1A000038 /* InsightsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightsView.swift; sourceTree = "<group>"; };
+		1A00003A /* JournalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalView.swift; sourceTree = "<group>"; };
+		1A00003C /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		1A00003E /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		1A00003F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1A000040 = {
+			isa = PBXGroup;
+			children = (
+				1A000041 /* Yapi */,
+				1A000042 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		1A000041 /* Yapi */ = {
+			isa = PBXGroup;
+			children = (
+				1A00003E /* Info.plist */,
+				1A000043 /* App */,
+				1A000044 /* Features */,
+				1A000045 /* Core */,
+				1A000046 /* DesignSystem */,
+				1A000047 /* Resources */,
+			);
+			path = Yapi;
+			sourceTree = "<group>";
+		};
+		1A000042 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				1A000001 /* Yapi.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		1A000043 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				1A000002 /* YapiApp.swift */,
+				1A000004 /* AppDelegate.swift */,
+				1A000006 /* AppState.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		1A000044 /* Features */ = {
+			isa = PBXGroup;
+			children = (
+				1A00002C /* CaptureView.swift */,
+				1A00002E /* MenuBarContentView.swift */,
+				1A000030 /* TimelineView.swift */,
+				1A000032 /* ReturnCardView.swift */,
+				1A000034 /* FocusView.swift */,
+				1A000036 /* CompanionPetView.swift */,
+				1A000038 /* InsightsView.swift */,
+				1A00003A /* JournalView.swift */,
+				1A00003C /* SettingsView.swift */,
+			);
+			path = Features;
+			sourceTree = "<group>";
+		};
+		1A000045 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				1A000048 /* Models */,
+				1A000014 /* PersistenceController.swift */,
+				1A000049 /* Parsing */,
+				1A000020 /* SpeechService.swift */,
+				1A000022 /* RankingService.swift */,
+				1A000024 /* UsageTracker.swift */,
+				1A000026 /* NotificationService.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		1A000046 /* DesignSystem */ = {
+			isa = PBXGroup;
+			children = (
+				1A000028 /* Copy.swift */,
+				1A00002A /* DesignTokens.swift */,
+			);
+			path = DesignSystem;
+			sourceTree = "<group>";
+		};
+		1A000047 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		1A000048 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				1A000008 /* Task.swift */,
+				1A00000A /* Folder.swift */,
+				1A00000C /* Person.swift */,
+				1A00000E /* JournalEntry.swift */,
+				1A000010 /* FocusSession.swift */,
+				1A000012 /* UsageSample.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		1A000049 /* Parsing */ = {
+			isa = PBXGroup;
+			children = (
+				1A000016 /* TaskParser.swift */,
+				1A000018 /* RuleBasedParser.swift */,
+				1A00001A /* OnDeviceLLMParser.swift */,
+				1A00001C /* RemoteLLMParser.swift */,
+				1A00001E /* ParserService.swift */,
+			);
+			path = Parsing;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		1A00004A /* Yapi */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1A00004B /* Build configuration list for PBXNativeTarget "Yapi" */;
+			buildPhases = (
+				1A00004C /* Sources */,
+				1A00003F /* Frameworks */,
+				1A00004D /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Yapi;
+			productName = Yapi;
+			productReference = 1A000001 /* Yapi.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		1A00004E /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1500;
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					1A00004A = {
+						CreatedOnToolsVersion = 15.0;
+					};
+				};
+			};
+			buildConfigurationList = 1A00004F /* Build configuration list for PBXProject "Yapi" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 1A000040;
+			productRefGroup = 1A000042 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				1A00004A /* Yapi */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		1A00004D /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		1A00004C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1A000001 /* YapiApp.swift in Sources */,
+				1A000003 /* AppDelegate.swift in Sources */,
+				1A000005 /* AppState.swift in Sources */,
+				1A000007 /* Task.swift in Sources */,
+				1A000009 /* Folder.swift in Sources */,
+				1A00000B /* Person.swift in Sources */,
+				1A00000D /* JournalEntry.swift in Sources */,
+				1A00000F /* FocusSession.swift in Sources */,
+				1A000011 /* UsageSample.swift in Sources */,
+				1A000013 /* PersistenceController.swift in Sources */,
+				1A000015 /* TaskParser.swift in Sources */,
+				1A000017 /* RuleBasedParser.swift in Sources */,
+				1A000019 /* OnDeviceLLMParser.swift in Sources */,
+				1A00001B /* RemoteLLMParser.swift in Sources */,
+				1A00001D /* ParserService.swift in Sources */,
+				1A00001F /* SpeechService.swift in Sources */,
+				1A000021 /* RankingService.swift in Sources */,
+				1A000023 /* UsageTracker.swift in Sources */,
+				1A000025 /* NotificationService.swift in Sources */,
+				1A000027 /* Copy.swift in Sources */,
+				1A000029 /* DesignTokens.swift in Sources */,
+				1A00002B /* CaptureView.swift in Sources */,
+				1A00002D /* MenuBarContentView.swift in Sources */,
+				1A00002F /* TimelineView.swift in Sources */,
+				1A000031 /* ReturnCardView.swift in Sources */,
+				1A000033 /* FocusView.swift in Sources */,
+				1A000035 /* CompanionPetView.swift in Sources */,
+				1A000037 /* InsightsView.swift in Sources */,
+				1A000039 /* JournalView.swift in Sources */,
+				1A00003B /* SettingsView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		1A000050 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_ENTITLEMENTS = Yapi/Yapi.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Yapi/Info.plist;
+				INFOPLIST_KEY_LSUIElement = NO;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				INFOPLIST_KEY_NSMainStoryboardFile = "";
+				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.yapi.Yapi;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		1A000051 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_ENTITLEMENTS = Yapi/Yapi.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Yapi/Info.plist;
+				INFOPLIST_KEY_LSUIElement = NO;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				INFOPLIST_KEY_NSMainStoryboardFile = "";
+				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.yapi.Yapi;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1A00004B /* Build configuration list for PBXNativeTarget "Yapi" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1A000050 /* Debug */,
+				1A000051 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		1A00004F /* Build configuration list for PBXProject "Yapi" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1A000050 /* Debug */,
+				1A000051 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 1A00004E /* Project object */;
+}
