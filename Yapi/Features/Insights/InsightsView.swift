@@ -25,6 +25,7 @@ struct InsightsView: View {
                 if tracker.isEnabled {
                     controls
                     capturesCard
+                    methodsCards
                     if let report, !report.isEmpty {
                         observations(report)
                         rhythmChart(report)
@@ -34,12 +35,11 @@ struct InsightsView: View {
                             .glassCard()
                     }
                     focusOnlyCard
-                    methodsCards
                     privacyFooter
                 } else {
+                    methodsCards
                     optInCard
                     focusOnlyCard
-                    methodsCards
                 }
             }
             .padding(DesignTokens.Spacing.xl)

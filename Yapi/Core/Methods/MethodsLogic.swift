@@ -115,8 +115,8 @@ enum MethodsLogic {
     static func scheduleLine(schedule: String, anchor: String) -> String {
         let a = anchor.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !a.isEmpty else { return schedule }
-        let lower = a.prefix(1).lowercased() + a.dropFirst()
-        let phrase = lower.hasPrefix("after ") ? lower : "after " + lower
+        // Keep "I" capitalised: only the word "After" itself is lowered.
+        let phrase = a.lowercased().hasPrefix("after ") ? "after " + a.dropFirst(6) : "after " + a
         return schedule + ", " + phrase
     }
 }

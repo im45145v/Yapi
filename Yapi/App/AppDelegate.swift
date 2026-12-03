@@ -260,6 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Preview panel for one methods sheet. Uses the named task, else his
     /// most recently touched open task. Pomodoro shows its running state
     /// without starting or saving a session.
+    @MainActor
     private func debugShowMethod(_ name: String, title: String?) {
         debugPreviewWindow?.close()
         let context = ModelStore.shared.mainContext
@@ -271,6 +272,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch name {
         case "weekly": content = AnyView(WeeklyReviewView())
         case "pomodoro-running": content = AnyView(PomodoroView(task: task, previewRunning: true))
+        case "reminders-on":
+            // Shown on in memory only; nothing is saved, and closing the
+            // preview reloads the real (off) setting.
+            GentleReminderService.shared.isEnabled = true
+            content = AnyView(Form { GentleRemindersSettingsSection() }.formStyle(.grouped).frame(width: 520, height: 300))
         case "reminders":
             content = AnyView(Form { GentleRemindersSettingsSection() }.formStyle(.grouped).frame(width: 520, height: 300))
         default:
@@ -608,6 +614,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case "debug-close-preview":
                 debugPreviewWindow?.close()
                 debugPreviewWindow = nil
+                MainActor.assumeIsolated { GentleReminderService.shared.loadSettings() }
             case "debug-method":
                 // Shows one methods sheet for a task in a preview panel. Nothing
                 // is saved unless a button in it is clicked.

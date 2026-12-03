@@ -536,7 +536,6 @@ extension Copy {
     static let bodyDoublingIntentionPlaceholder = "I'll start by opening the file"
     static let bodyDoublingCheckin = "How did it go?"
     static let bodyDoublingCheckinPlaceholder = "I got the first part done"
-    static let bodyDoublingPetWorking = "Working beside you"
     
     // CBT thought check
     static let thoughtCheckTitle = "Thought check"

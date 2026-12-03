@@ -99,12 +99,8 @@ struct PomodoroView: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let left = max(0, Int(endsAt.timeIntervalSince(context.date).rounded()))
             VStack(spacing: DesignTokens.Spacing.md) {
-                if showPet {
-                    CompanionPetView(mood: .working)
-                    Text(Copy.bodyDoublingPetWorking)
-                        .font(DesignTokens.Typography.caption)
-                        .foregroundStyle(DesignTokens.Colors.textSecondary)
-                }
+                // The pet's own caption already says it is working alongside you.
+                if showPet { CompanionPetView(mood: .working) }
                 if !intention.isEmpty {
                     Text(intention)
                         .font(DesignTokens.Typography.callout)

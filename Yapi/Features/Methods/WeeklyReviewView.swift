@@ -82,7 +82,7 @@ struct WeeklyReviewView: View {
             }
             .padding(DesignTokens.Spacing.lg)
         }
-        .frame(width: 460, height: 560)
+        .frame(width: 460, height: 520)
         .onAppear {
             guard !loaded else { return }
             loaded = true

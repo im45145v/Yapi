@@ -453,7 +453,8 @@ struct TaskPebble: View {
         .padding(.vertical, 7)
         .background(.regularMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(DesignTokens.Colors.hairline))
-        .help(task.rawInput.isEmpty ? task.title : String(format: Copy.taskYouSaid, task.rawInput))
+        .help([task.rawInput.isEmpty ? task.title : String(format: Copy.taskYouSaid, task.rawInput), task.methodsCaption]
+            .compactMap { $0 }.joined(separator: "\n"))
         .taskContextMenu(task)
     }
 }
