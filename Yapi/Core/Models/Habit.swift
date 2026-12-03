@@ -59,6 +59,9 @@ final class Habit {
 
     var schedule: String { recurrence.describe() }
 
+    /// Schedule plus the habit-stacking anchor: "Every morning, after I make coffee".
+    var scheduleLine: String { MethodsLogic.scheduleLine(schedule: schedule, anchor: anchorBehavior) }
+
     func occurs(on day: Date) -> Bool { !isPaused && recurrence.occurs(on: day) }
 
     static func dayKey(_ day: Date, calendar: Calendar = .current) -> String {

@@ -161,6 +161,10 @@ struct MenuBarContentView: View {
                     }
                     SectionDoor(title: Copy.menuBarJournal, icon: "book") { open(.journal) }
                     SectionDoor(title: Copy.menuBarPatterns, icon: "chart.bar") { open(.patterns) }
+                    SectionDoor(title: Copy.menuBarWeek, icon: "calendar.badge.checkmark") {
+                        appState.showingWeeklyReview = true
+                        open(.patterns)
+                    }
                 }
                 .transition(.opacity)
             }

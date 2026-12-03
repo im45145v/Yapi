@@ -1,99 +1,107 @@
 import SwiftUI
 
-/// Behavioral activation: break a task into one tiny step under 2 minutes
+/// Behavioral activation: when a task feels stuck, pick one step under two
+/// minutes. Mood before and after are optional (1 to 5), only for him.
 struct TinyStepView: View {
     let task: TaskItem
-    let onComplete: () -> Void
+    var onComplete: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @State private var step = ""
     @State private var moodBefore = 0
     @State private var moodAfter = 0
-    @State private var showMoodAfter = false
-    
+    @State private var didStep = false
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
             Text(Copy.tinyStepTitle)
                 .font(DesignTokens.Typography.title3)
-            
-            Text(Copy.tinyStepPrompt)
-                .font(DesignTokens.Typography.body)
+            Text(task.title)
+                .font(DesignTokens.Typography.caption)
                 .foregroundStyle(DesignTokens.Colors.textSecondary)
-            
-            TextField(Copy.tinyStepPlaceholder, text: $step)
-                .textFieldStyle(.roundedBorder)
-            
-            if !showMoodAfter {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(Copy.tinyStepMoodBefore)
-                        .font(DesignTokens.Typography.caption)
-                    
-                    HStack(spacing: 8) {
-                        ForEach(1...5, id: \.self) { mood in
-                            Button {
-                                moodBefore = mood
-                                showMoodAfter = true
-                            } label: {
-                                Text("\(mood)")
-                                    .frame(width: 40, height: 40)
-                                    .background(moodBefore == mood ? DesignTokens.Colors.accent : DesignTokens.Colors.cardBackground)
-                                    .foregroundStyle(moodBefore == mood ? .white : DesignTokens.Colors.textPrimary)
-                                    .cornerRadius(8)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
+                .lineLimit(1)
+
+            if !didStep {
+                Text(Copy.tinyStepPrompt)
+                    .font(DesignTokens.Typography.body)
+                TextField(Copy.tinyStepPlaceholder, text: $step)
+                    .textFieldStyle(.roundedBorder)
+                Text(Copy.tinyStepMoodBefore)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                MoodPicker(value: $moodBefore)
             } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(Copy.tinyStepMoodAfter)
-                        .font(DesignTokens.Typography.caption)
-                    
-                    HStack(spacing: 8) {
-                        ForEach(1...5, id: \.self) { mood in
-                            Button {
-                                moodAfter = mood
-                                saveStep()
-                            } label: {
-                                Text("\(mood)")
-                                    .frame(width: 40, height: 40)
-                                    .background(moodAfter == mood ? DesignTokens.Colors.accent : DesignTokens.Colors.cardBackground)
-                                    .foregroundStyle(moodAfter == mood ? .white : DesignTokens.Colors.textPrimary)
-                                    .cornerRadius(8)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
+                Text(Copy.tinyStepNice)
+                    .font(DesignTokens.Typography.body)
+                Text(Copy.tinyStepMoodAfter)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                MoodPicker(value: $moodAfter)
             }
-            
+
             Text(Copy.tinyStepHelp)
                 .font(DesignTokens.Typography.caption)
                 .foregroundStyle(DesignTokens.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
-            
+
             HStack {
                 Button(Copy.cancel) { dismiss() }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SoftButtonStyle())
                 Spacer()
-                if !step.isEmpty && !showMoodAfter {
-                    Button(Copy.tinyStepComplete) {
-                        showMoodAfter = true
-                    }
-                    .buttonStyle(.borderedProminent)
+                if !didStep {
+                    Button(Copy.tinyStepSave) { save(done: false) }
+                        .buttonStyle(SoftButtonStyle())
+                        .disabled(trimmed.isEmpty)
+                    Button(Copy.tinyStepComplete) { didStep = true }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(trimmed.isEmpty)
+                } else {
+                    Button(Copy.tinyStepFinish) { save(done: true) }
+                        .buttonStyle(PrimaryButtonStyle())
                 }
             }
         }
-        .padding()
+        .padding(DesignTokens.Spacing.lg)
         .frame(width: 420)
+        .onAppear { step = task.tinyNextStep }
     }
-    
-    private func saveStep() {
-        task.tinyNextStep = step
-        task.tinyStepMoodBefore = moodBefore
-        task.tinyStepMoodAfter = moodAfter
-        task.tinyStepCompletedAt = Date()
+
+    private var trimmed: String { step.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func save(done: Bool) {
+        task.tinyNextStep = trimmed
         task.stuckMarkedAt = task.stuckMarkedAt ?? Date()
+        if moodBefore > 0 { task.tinyStepMoodBefore = moodBefore }
+        if done {
+            if moodAfter > 0 { task.tinyStepMoodAfter = moodAfter }
+            task.tinyStepCompletedAt = Date()
+        }
+        task.touch()
         onComplete()
         dismiss()
+    }
+}
+
+/// 1 to 5, tap again to clear. Neutral colors only.
+struct MoodPicker: View {
+    @Binding var value: Int
+
+    var body: some View {
+        HStack(spacing: DesignTokens.Spacing.sm) {
+            ForEach(1...5, id: \.self) { mood in
+                Button {
+                    value = (value == mood) ? 0 : mood
+                } label: {
+                    Text("\(mood)")
+                        .font(DesignTokens.Typography.callout)
+                        .frame(width: 34, height: 30)
+                        .background(
+                            RoundedRectangle(cornerRadius: DesignTokens.CornerRadius.sm)
+                                .fill(value == mood ? DesignTokens.Colors.accent.opacity(0.25) : DesignTokens.Colors.surface)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(mood) of 5")
+            }
+        }
     }
 }

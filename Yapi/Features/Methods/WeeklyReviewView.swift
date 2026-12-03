@@ -1,143 +1,109 @@
 import SwiftUI
 import SwiftData
 
-/// Weekly review: pick 3 things for the week, no guilt
+/// Weekly review, about five minutes: a kind look at last week, then up to
+/// three things for this week. Nothing about what didn't happen.
+/// Opened only by him (Patterns, the menu bar More row, or yapi://weekly-review).
 struct WeeklyReviewView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @Query private var tasks: [TaskItem]
     @Query private var habits: [Habit]
     @Query(sort: \WeeklyPlan.weekStartDate, order: .reverse) private var plans: [WeeklyPlan]
-    
-    @State private var intention1 = ""
-    @State private var intention2 = ""
-    @State private var intention3 = ""
-    
+
+    @State private var intentions = ["", "", ""]
+    @State private var loaded = false
+
     var body: some View {
-        let reviewData = WeeklyReviewService.gatherReviewData(
-            tasks: tasks,
-            habits: habits,
-            plans: plans
-        )
-        
+        let data = WeeklyReviewService.gatherReviewData(tasks: tasks, habits: habits, plans: plans)
+        let suggestions = WeeklyReviewService.suggestFocusAreas(from: data)
+
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
                 Text(Copy.weeklyReviewTitle)
                     .font(DesignTokens.Typography.title2)
-                
-                if !reviewData.lastWeekTasks.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(Copy.weeklyReviewLastWeek)
-                            .font(DesignTokens.Typography.title3)
-                        
-                        Text(WeeklyReviewService.encouragingSummary(for: reviewData))
-                            .font(DesignTokens.Typography.body)
-                            .foregroundStyle(DesignTokens.Colors.accent)
-                    }
-                    .padding()
-                    .background(DesignTokens.Colors.cardBackground)
-                    .cornerRadius(DesignTokens.Layout.cornerRadius)
-                }
-                
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(Copy.weeklyReviewPrompt)
-                        .font(DesignTokens.Typography.title3)
-                    
-                    Text(Copy.weeklyReviewHelp)
-                        .font(DesignTokens.Typography.caption)
-                        .foregroundStyle(DesignTokens.Colors.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    
-                    TextField(Copy.weeklyReviewIntention1, text: $intention1)
-                        .textFieldStyle(.roundedBorder)
-                    
-                    TextField(Copy.weeklyReviewIntention2, text: $intention2)
-                        .textFieldStyle(.roundedBorder)
-                    
-                    TextField(Copy.weeklyReviewIntention3, text: $intention3)
-                        .textFieldStyle(.roundedBorder)
-                }
-                
-                let suggestions = WeeklyReviewService.suggestFocusAreas(from: reviewData)
-                if !suggestions.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Suggestions")
-                            .font(DesignTokens.Typography.callout)
-                            .foregroundStyle(DesignTokens.Colors.textSecondary)
-                        
-                        ForEach(suggestions, id: \.self) { suggestion in
-                            Button {
-                                if intention1.isEmpty {
-                                    intention1 = suggestion
-                                } else if intention2.isEmpty {
-                                    intention2 = suggestion
-                                } else if intention3.isEmpty {
-                                    intention3 = suggestion
-                                }
-                            } label: {
-                                Text("• \(suggestion)")
-                                    .font(DesignTokens.Typography.caption)
-                            }
-                            .buttonStyle(.plain)
+
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
+                    SectionHeader(title: Copy.weeklyReviewLastWeek)
+                    Text(WeeklyReviewService.encouragingSummary(for: data))
+                        .font(DesignTokens.Typography.body)
+                    if let last = data.lastWeekPlan, !last.intentions.isEmpty {
+                        ForEach(last.intentions, id: \.self) { item in
+                            Text("· " + item)
+                                .font(DesignTokens.Typography.caption)
+                                .foregroundStyle(DesignTokens.Colors.textSecondary)
                         }
                     }
-                    .padding()
-                    .background(DesignTokens.Colors.cardBackground)
-                    .cornerRadius(DesignTokens.Layout.cornerRadius)
                 }
-                
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .glassCard()
+
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+                    SectionHeader(title: Copy.weeklyReviewPrompt, subtitle: Copy.weeklyReviewHelp)
+                    TextField(Copy.weeklyReviewIntention1, text: $intentions[0])
+                        .textFieldStyle(.roundedBorder)
+                    TextField(Copy.weeklyReviewIntention2, text: $intentions[1])
+                        .textFieldStyle(.roundedBorder)
+                    TextField(Copy.weeklyReviewIntention3, text: $intentions[2])
+                        .textFieldStyle(.roundedBorder)
+                }
+
+                if !suggestions.isEmpty {
+                    VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
+                        Text(Copy.weeklyReviewSuggestions)
+                            .font(DesignTokens.Typography.caption)
+                            .foregroundStyle(DesignTokens.Colors.textSecondary)
+                        ForEach(suggestions, id: \.self) { suggestion in
+                            Button {
+                                if let slot = intentions.firstIndex(where: { $0.isEmpty }) {
+                                    intentions[slot] = suggestion
+                                }
+                            } label: {
+                                Label(suggestion, systemImage: "plus.circle")
+                                    .font(DesignTokens.Typography.callout)
+                                    .lineLimit(1)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!intentions.contains(where: { $0.isEmpty }) || intentions.contains(suggestion))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .glassCard()
+                }
+
                 HStack {
                     Button(Copy.weeklyReviewSkip) { dismiss() }
-                        .buttonStyle(.plain)
-                    
+                        .buttonStyle(SoftButtonStyle())
                     Spacer()
-                    
-                    Button(Copy.weeklyReviewSave) {
-                        savePlan(reviewData: reviewData)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(intention1.isEmpty && intention2.isEmpty && intention3.isEmpty)
+                    Button(Copy.weeklyReviewSave) { save(data) }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(cleaned.isEmpty)
                 }
             }
-            .padding(20)
+            .padding(DesignTokens.Spacing.lg)
         }
-        .frame(width: 480, height: 600)
+        .frame(width: 460, height: 560)
         .onAppear {
-            loadExistingPlan(reviewData: reviewData)
-        }
-    }
-    
-    private func loadExistingPlan(reviewData: WeeklyReviewService.ReviewData) {
-        if let existing = plans.first(where: { plan in
-            Calendar.current.isDate(plan.weekStartDate, equalTo: reviewData.currentWeekStart, toGranularity: .day)
-        }) {
-            intention1 = existing.intentions.count > 0 ? existing.intentions[0] : ""
-            intention2 = existing.intentions.count > 1 ? existing.intentions[1] : ""
-            intention3 = existing.intentions.count > 2 ? existing.intentions[2] : ""
-        }
-    }
-    
-    private func savePlan(reviewData: WeeklyReviewService.ReviewData) {
-        var intentions: [String] = []
-        if !intention1.isEmpty { intentions.append(intention1) }
-        if !intention2.isEmpty { intentions.append(intention2) }
-        if !intention3.isEmpty { intentions.append(intention3) }
-        
-        if let existing = plans.first(where: { plan in
-            Calendar.current.isDate(plan.weekStartDate, equalTo: reviewData.currentWeekStart, toGranularity: .day)
-        }) {
-            existing.intentions = intentions
-        } else {
-            let plan = WeeklyPlan(
-                weekStartDate: reviewData.currentWeekStart,
-                intentions: intentions
-            )
-            if let lastPlan = reviewData.lastWeekPlan {
-                plan.lastWeekReflection = WeeklyReviewService.encouragingSummary(for: reviewData)
+            guard !loaded else { return }
+            loaded = true
+            if let existing = plans.first(where: { Calendar.current.isDate($0.weekStartDate, inSameDayAs: data.currentWeekStart) }) {
+                for (i, item) in existing.intentions.prefix(3).enumerated() { intentions[i] = item }
             }
+        }
+    }
+
+    private var cleaned: [String] {
+        intentions.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    }
+
+    private func save(_ data: WeeklyReviewService.ReviewData) {
+        if let existing = plans.first(where: { Calendar.current.isDate($0.weekStartDate, inSameDayAs: data.currentWeekStart) }) {
+            existing.intentions = cleaned
+        } else {
+            let plan = WeeklyPlan(weekStartDate: data.currentWeekStart, intentions: cleaned)
+            plan.lastWeekReflection = WeeklyReviewService.encouragingSummary(for: data)
             modelContext.insert(plan)
         }
-        
         try? modelContext.save()
         dismiss()
     }

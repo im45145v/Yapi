@@ -1,87 +1,81 @@
 import SwiftUI
 import SwiftData
 
-/// Time estimation practice: gentle weekly insight
+/// Time estimation practice: a gentle summary for Patterns.
 struct TimeEstimationInsightView: View {
     @Query private var tasks: [TaskItem]
-    
+
     var body: some View {
         let records = TimeEstimationTracker.gatherRecords(from: tasks, weeks: 1)
         let insight = TimeEstimationTracker.weeklyInsight(from: records)
-        
-        VStack(alignment: .leading, spacing: 12) {
-            Label(Copy.estimateInsightTitle, systemImage: "clock")
-                .font(DesignTokens.Typography.title3)
-            
-            if let insight = insight {
+
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            SectionHeader(title: Copy.estimateInsightTitle)
+            if let insight {
                 Text(String(format: Copy.estimateInsightSummary, insight.totalEstimates, insight.ratioText))
                     .font(DesignTokens.Typography.body)
-                
                 Text(insight.encouragement)
                     .font(DesignTokens.Typography.callout)
-                    .foregroundStyle(DesignTokens.Colors.accent)
-                
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
                 Text(Copy.estimateInsightNote)
                     .font(DesignTokens.Typography.caption)
-                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    .foregroundStyle(DesignTokens.Colors.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text(Copy.estimateInsightNone)
-                    .font(DesignTokens.Typography.body)
+                    .font(DesignTokens.Typography.callout)
                     .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding()
-        .background(DesignTokens.Colors.cardBackground)
-        .cornerRadius(DesignTokens.Layout.cornerRadius)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard()
     }
 }
 
-/// Quick estimate entry when starting a task
+/// "How long do you think?" When he finishes the task, Yapi notes the real time.
 struct EstimateEntryView: View {
     let task: TaskItem
-    let onEstimate: (Int) -> Void
+    var onEstimate: (Int) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
     @State private var minutes = 30
-    
+
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
             Text(Copy.estimatePrompt)
                 .font(DesignTokens.Typography.title3)
-            
-            HStack(spacing: 12) {
-                ForEach([15, 30, 45, 60], id: \.self) { min in
-                    Button {
-                        minutes = min
-                    } label: {
-                        Text(String(format: Copy.estimateMinutes, min))
-                            .font(DesignTokens.Typography.callout)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
-                            .background(minutes == min ? DesignTokens.Colors.accent : DesignTokens.Colors.cardBackground)
-                            .foregroundStyle(minutes == min ? .white : DesignTokens.Colors.textPrimary)
-                            .cornerRadius(DesignTokens.Layout.cornerRadius)
-                    }
-                    .buttonStyle(.plain)
+            Text(task.title)
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+                .lineLimit(1)
+            Picker(Copy.estimatePrompt, selection: $minutes) {
+                ForEach([15, 30, 45, 60], id: \.self) { m in
+                    Text(String(format: Copy.estimateMinutes, m)).tag(m)
                 }
             }
-            
+            .pickerStyle(.segmented)
+            .labelsHidden()
             Stepper(String(format: Copy.estimateMinutes, minutes), value: $minutes, in: 5...180, step: 5)
-            
+            Text(Copy.estimateInsightNote)
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textTertiary)
             HStack {
                 Button(Copy.cancel) { dismiss() }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SoftButtonStyle())
                 Spacer()
-                Button(Copy.estimateStarted) {
+                Button(Copy.estimateSave) {
                     task.estimatedMinutes = minutes
                     task.estimateRecordedAt = Date()
+                    task.actualMinutes = 0
+                    task.touch()
                     onEstimate(minutes)
                     dismiss()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(PrimaryButtonStyle())
             }
         }
-        .padding()
+        .padding(DesignTokens.Spacing.lg)
         .frame(width: 400)
+        .onAppear { if task.estimatedMinutes > 0 { minutes = task.estimatedMinutes } }
     }
 }

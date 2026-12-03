@@ -22,8 +22,6 @@ final class WeeklyPlan {
     }
     
     static func weekStart(for date: Date, calendar: Calendar = .current) -> Date {
-        let weekday = calendar.component(.weekday, from: date)
-        let daysToMonday = (weekday == 1) ? -6 : (2 - weekday)
-        return calendar.date(byAdding: .day, value: daysToMonday, to: calendar.startOfDay(for: date)) ?? date
+        MethodsLogic.weekStart(for: date, calendar: calendar)
     }
 }

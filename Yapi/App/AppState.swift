@@ -50,6 +50,9 @@ final class AppState: ObservableObject {
     @Published var calendarMode: CalendarMode = .month
     /// Opens the habit editor (new habit) when set.
     @Published var creatingHabit = false
+    /// Opens the weekly review sheet in the main window. Only set by a click
+    /// (Patterns, menu bar More) or yapi://weekly-review. Never on a schedule.
+    @Published var showingWeeklyReview = false
 
     private static let lastOpenedKey = "yapi.lastOpened"
     let previousOpen: Date?

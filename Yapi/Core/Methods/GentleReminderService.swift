@@ -1,130 +1,50 @@
 import Foundation
-import UserNotifications
-import SwiftData
+import SwiftUI
 
-/// Gentle, action-worded reminders: opt-in, max a few per day, quiet hours
+/// Optional limits for Yapi's reminders: at most a few a day and quiet hours.
+/// Off by default. Reminders themselves stay opt-in per task ("remind me")
+/// and still need macOS notification permission (Settings > Reminders).
+/// NotificationService asks this before adding any reminder.
 @MainActor
 final class GentleReminderService: ObservableObject {
     static let shared = GentleReminderService()
-    
-    static let enabledKey = "gentle-reminders-enabled"
-    static let maxPerDayKey = "gentle-reminders-max-per-day"
-    static let quietStartKey = "gentle-reminders-quiet-start"
-    static let quietEndKey = "gentle-reminders-quiet-end"
-    
+
+    nonisolated static let enabledKey = "yapi.reminders.limitsOn"
+    nonisolated static let maxPerDayKey = "yapi.reminders.maxPerDay"
+    nonisolated static let quietStartKey = "yapi.reminders.quietStart"
+    nonisolated static let quietEndKey = "yapi.reminders.quietEnd"
+
     @Published var isEnabled = false
     @Published var maxPerDay = 3
-    @Published var quietStartHour = 22  // 10 PM
-    @Published var quietEndHour = 8    // 8 AM
-    
-    private var dailyCount: [String: Int] = [:]
-    
-    private init() {
-        loadSettings()
-    }
-    
+    @Published var quietStartHour = 22
+    @Published var quietEndHour = 8
+
+    private init() { loadSettings() }
+
     func loadSettings() {
-        isEnabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
-        maxPerDay = UserDefaults.standard.integer(forKey: Self.maxPerDayKey)
-        if maxPerDay == 0 { maxPerDay = 3 }
-        quietStartHour = UserDefaults.standard.integer(forKey: Self.quietStartKey)
-        if quietStartHour == 0 { quietStartHour = 22 }
-        quietEndHour = UserDefaults.standard.integer(forKey: Self.quietEndKey)
-        if quietEndHour == 0 { quietEndHour = 8 }
+        let d = UserDefaults.standard
+        isEnabled = d.bool(forKey: Self.enabledKey)
+        maxPerDay = (d.object(forKey: Self.maxPerDayKey) as? Int) ?? 3
+        quietStartHour = (d.object(forKey: Self.quietStartKey) as? Int) ?? 22
+        quietEndHour = (d.object(forKey: Self.quietEndKey) as? Int) ?? 8
     }
-    
+
     func saveSettings() {
-        UserDefaults.standard.set(isEnabled, forKey: Self.enabledKey)
-        UserDefaults.standard.set(maxPerDay, forKey: Self.maxPerDayKey)
-        UserDefaults.standard.set(quietStartHour, forKey: Self.quietStartKey)
-        UserDefaults.standard.set(quietEndHour, forKey: Self.quietEndKey)
+        let d = UserDefaults.standard
+        d.set(isEnabled, forKey: Self.enabledKey)
+        d.set(maxPerDay, forKey: Self.maxPerDayKey)
+        d.set(quietStartHour, forKey: Self.quietStartKey)
+        d.set(quietEndHour, forKey: Self.quietEndKey)
     }
-    
-    /// Check if we can send a reminder now
-    func canSendReminder(now: Date = Date(), calendar: Calendar = .current) -> Bool {
-        guard isEnabled else { return false }
-        
-        let dayKey = calendar.startOfDay(for: now).timeIntervalSince1970
-        let todayKey = String(Int(dayKey))
-        let count = dailyCount[todayKey, default: 0]
-        
-        if count >= maxPerDay {
-            return false
-        }
-        
-        let hour = calendar.component(.hour, from: now)
-        if isQuietHour(hour) {
-            return false
-        }
-        
-        return true
-    }
-    
-    func isQuietHour(_ hour: Int) -> Bool {
-        if quietStartHour < quietEndHour {
-            return false
-        }
-        return hour >= quietStartHour || hour < quietEndHour
-    }
-    
-    /// Record that a reminder was sent
-    func recordReminderSent(now: Date = Date(), calendar: Calendar = .current) {
-        let dayKey = calendar.startOfDay(for: now).timeIntervalSince1970
-        let todayKey = String(Int(dayKey))
-        dailyCount[todayKey, default: 0] += 1
-        
-        let yesterday = calendar.date(byAdding: .day, value: -1, to: now) ?? now
-        let yesterdayKey = String(Int(calendar.startOfDay(for: yesterday).timeIntervalSince1970))
-        dailyCount.removeValue(forKey: yesterdayKey)
-    }
-    
-    /// Schedule a gentle reminder for a task
-    func scheduleGentleReminder(for task: TaskItem, center: UNUserNotificationCenter = .current()) async {
-        guard isEnabled else { return }
-        guard let time = task.scheduledTime else { return }
-        guard time > Date() else { return }
-        
-        if !canSendReminder() {
-            return
-        }
-        
-        let trigger = UNCalendarNotificationTrigger(
-            dateMatching: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: time),
-            repeats: false
+
+    /// Read from any thread (NotificationService is not on the main actor).
+    nonisolated static func currentLimits() -> MethodsLogic.ReminderLimits? {
+        let d = UserDefaults.standard
+        guard d.bool(forKey: enabledKey) else { return nil }
+        return MethodsLogic.ReminderLimits(
+            maxPerDay: (d.object(forKey: maxPerDayKey) as? Int) ?? 3,
+            quietStartHour: (d.object(forKey: quietStartKey) as? Int) ?? 22,
+            quietEndHour: (d.object(forKey: quietEndKey) as? Int) ?? 8
         )
-        
-        let content = UNMutableNotificationContent()
-        content.title = actionPhrase(for: task)
-        content.body = task.title
-        content.sound = nil
-        content.interruptionLevel = .passive
-        
-        let request = UNNotificationRequest(
-            identifier: "gentle-task-\(task.id.uuidString)",
-            content: content,
-            trigger: trigger
-        )
-        
-        try? await center.add(request)
-        recordReminderSent()
-    }
-    
-    /// Generate an action-oriented reminder phrase
-    private func actionPhrase(for task: TaskItem) -> String {
-        let title = task.title.lowercased()
-        
-        if title.contains("call") || title.contains("phone") {
-            return "Time for that call"
-        } else if title.contains("email") || title.contains("message") || title.contains("text") {
-            return "Time to send that"
-        } else if title.contains("meeting") || title.contains("meet") {
-            return "Time to join"
-        } else if title.contains("review") || title.contains("check") {
-            return "Time to look at this"
-        } else if title.contains("write") || title.contains("draft") {
-            return "Time to work on this"
-        } else {
-            return "Time to start"
-        }
     }
 }

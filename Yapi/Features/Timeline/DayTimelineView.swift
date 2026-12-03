@@ -328,6 +328,12 @@ struct TimelineTaskRow: View {
                 Text(task.title)
                     .font(DesignTokens.Typography.body)
                     .foregroundStyle(isPast ? DesignTokens.Colors.textSecondary : DesignTokens.Colors.textPrimary)
+                if let caption = task.methodsCaption {
+                    Text(caption)
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                        .lineLimit(2)
+                }
                 HStack(spacing: 6) {
                     if let folder = task.inferredFolder {
                         ChipView(text: folder, icon: DesignTokens.Colors.folderIcon(folder), color: DesignTokens.Colors.folder(folder))
@@ -460,10 +466,19 @@ private struct TaskContextMenu: ViewModifier {
     @EnvironmentObject var appState: AppState
     @ObservedObject private var composio = ComposioCalendarService.shared
     @State private var addingToCalendar = false
+    @State private var method: TaskMethodSheet?
 
     func body(content: Content) -> some View {
         content.contextMenu {
             Button(Copy.taskStartFocus) { appState.startFocus(on: task) }
+            // Helpful methods: each opens only when he picks it.
+            Menu(Copy.settingsMethods) {
+                Button(Copy.implementationIntentionMenu) { method = .intention }
+                Button(Copy.taskStuck) { method = .tinyStep }
+                Button(Copy.taskThoughtCheck) { method = .thoughtCheck }
+                Button(Copy.taskEstimate) { method = .estimate }
+                Button(Copy.taskFocusTimer) { method = .pomodoro }
+            }
             // Only when he turned on Google Calendar (Composio) in Settings.
             if composio.isEnabled {
                 Button(Copy.taskAddToGoogleCalendar) { addingToCalendar = true }
@@ -497,9 +512,33 @@ private struct TaskContextMenu: ViewModifier {
         .sheet(isPresented: $addingToCalendar) {
             AddTaskToCalendarSheet(task: task)
         }
+        .sheet(item: $method, onDismiss: save) { which in
+            TaskMethodSheetView(which: which, task: task)
+        }
     }
 
     private func save() { try? modelContext.save() }
+}
+
+enum TaskMethodSheet: String, Identifiable {
+    case intention, tinyStep, thoughtCheck, estimate, pomodoro
+    var id: String { rawValue }
+}
+
+/// The method sheets for one task, shared by the context menu and debug previews.
+struct TaskMethodSheetView: View {
+    let which: TaskMethodSheet
+    let task: TaskItem
+
+    var body: some View {
+        switch which {
+        case .intention: ImplementationIntentionSheet(task: task)
+        case .tinyStep: TinyStepView(task: task)
+        case .thoughtCheck: ThoughtCheckView(task: task)
+        case .estimate: EstimateEntryView(task: task)
+        case .pomodoro: PomodoroView(task: task)
+        }
+    }
 }
 
 extension View {

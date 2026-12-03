@@ -11,6 +11,7 @@ import Foundation
 enum Copy {
     static let appName = "Yapi"
     static let cancel = "Cancel"
+    static let save = "Save"
 
     // MARK: - Sections
     static let sectionToday = "Today"
@@ -488,9 +489,14 @@ extension Copy {
 
 extension Copy {
     // Implementation intentions (Gollwitzer)
-    static let implementationIntentionLabel = "When I ___"
-    static let implementationIntentionPlaceholder = "When I open my laptop, I'll…"
-    static let implementationIntentionHelp = "An 'if-then' plan. Research shows it helps you follow through."
+    static let implementationIntentionTitle = "When and I'll"
+    static let implementationIntentionMenu = "Plan When / I'll…"
+    static let implementationIntentionWhen = "When"
+    static let implementationIntentionWhenPlaceholder = "I open my laptop after lunch"
+    static let implementationIntentionThen = "I'll"
+    static let implementationIntentionThenPlaceholder = "open the doc and write one line"
+    static let implementationIntentionHelp = "An if-then plan. Deciding the moment ahead of time makes starting easier."
+    static let implementationIntentionClear = "Clear plan"
     
     // Behavioral activation: tiny next step
     static let tinyStepTitle = "Feeling stuck?"
@@ -500,18 +506,25 @@ extension Copy {
     static let tinyStepMoodAfter = "How about now? (1-5)"
     static let tinyStepComplete = "Done that tiny step"
     static let tinyStepHelp = "Sometimes the tiniest step gets things moving. That's enough."
-    static let taskStuck = "I'm stuck"
+    static let taskStuck = "Feeling stuck? Tiny step…"
     static let taskTinyStep = "Tiny step"
+    static let tinyStepSave = "Save for later"
+    static let tinyStepFinish = "Done"
+    static let tinyStepNice = "Nice. That counts."
+    static let taskThoughtCheck = "Thought check…"
+    static let taskEstimate = "Guess how long…"
+    static let taskFocusTimer = "Focus timer…"
+    static let estimateGuessed = "Guessed %d min"
     
     // Time estimation practice
     static let estimateTitle = "Time estimation practice"
     static let estimatePrompt = "How long do you think this will take?"
     static let estimateMinutes = "%d minutes"
-    static let estimateStarted = "Started. Yapi is timing."
+    static let estimateSave = "Save guess"
     static let estimateCompleted = "Your guess: %dm. Actual: %dm."
     static let estimateInsightTitle = "Your guesses vs actual"
-    static let estimateInsightNone = "No estimates recorded yet. Try guessing how long something will take, then see!"
-    static let estimateInsightSummary = "You've made %d guesses. Your guesses tend to be %@."
+    static let estimateInsightNone = "No guesses yet. Right-click a task, choose Guess how long, then finish it as usual."
+    static let estimateInsightSummary = "%d guesses this week. Things tend to take %@."
     static let estimateInsightQuicker = "quicker than it really takes"
     static let estimateInsightClose = "pretty close"
     static let estimateInsightLonger = "longer than it really takes"
@@ -534,7 +547,8 @@ extension Copy {
     static let thoughtCheckKinderPlaceholder = "I can try it and adjust"
     static let thoughtCheckSmallest = "Smallest step you could take?"
     static let thoughtCheckSmallestPlaceholder = "Open the doc and read one sentence"
-    static let thoughtCheckSaved = "Saved to Journal"
+    static let thoughtCheckSave = "Save"
+    static let thoughtCheckSaved = "Saved. You can come back to it."
     static let thoughtCheckHelp = "These questions are from cognitive therapy. They often help."
     
     // Flexible pomodoro
@@ -550,6 +564,9 @@ extension Copy {
     static let pomodoroKeepGoing = "Keep going"
     static let pomodoroTakeBreak = "Take a break"
     static let pomodoroNote = "No rigid rules. If you're in flow, keep going."
+    static let pomodoroOpen = "Flexible timer…"
+    static let pomodoroBreakNote = "Rest a little. Yapi will be here."
+    static let pomodoroStop = "Stop"
     
     // Habit stacking
     static let habitAnchorLabel = "After I…"
@@ -558,10 +575,11 @@ extension Copy {
     
     // Gentle reminders
     static let gentleRemindersTitle = "Gentle reminders"
-    static let gentleRemindersToggle = "Send me gentle reminders for tasks"
-    static let gentleRemindersMaxPerDay = "At most %d per day"
-    static let gentleRemindersQuietHours = "Quiet from %d:00 to %d:00"
-    static let gentleRemindersNote = "Action-worded, no sound. A few per day, not at night."
+    static let gentleRemindersToggle = "Keep reminders to a few a day"
+    static let gentleRemindersMaxPerDay = "At most %d a day"
+    static let gentleRemindersQuietLabel = "Quiet hours"
+    static let gentleRemindersTo = "to"
+    static let gentleRemindersNote = "Off by default. Reminders only come for tasks where you turned on Remind me, worded as the next action. With this on, Yapi skips quiet hours and stops after a few in a day."
     
     // Weekly review
     static let weeklyReviewTitle = "This week"
@@ -575,6 +593,9 @@ extension Copy {
     static let weeklyReviewSkip = "Not this week"
     static let weeklyReviewEmpty = "No plan set for this week yet. That's okay."
     static let weeklyReviewHelp = "Three things. No guilt about what didn't happen."
+    static let weeklyReviewOpen = "Weekly review…"
+    static let menuBarWeek = "Week"
+    static let weeklyReviewSuggestions = "Ideas from your list"
     
     // Settings sections
     static let settingsMethods = "Helpful methods"

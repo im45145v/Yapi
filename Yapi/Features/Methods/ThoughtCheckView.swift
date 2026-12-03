@@ -11,7 +11,7 @@ struct ThoughtCheckView: View {
     @State private var smallestStep = ""
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
             Text(Copy.thoughtCheckTitle)
                 .font(DesignTokens.Typography.title3)
             
@@ -52,17 +52,17 @@ struct ThoughtCheckView: View {
             
             HStack {
                 Button(Copy.cancel) { dismiss() }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SoftButtonStyle())
                 Spacer()
-                Button(Copy.thoughtCheckSaved) {
+                Button(Copy.thoughtCheckSave) {
                     saveThoughtCheck()
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(worry.isEmpty)
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(worry.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .padding()
-        .frame(width: 480)
+        .padding(DesignTokens.Spacing.lg)
+        .frame(width: 460)
     }
     
     private func saveThoughtCheck() {
@@ -73,6 +73,12 @@ struct ThoughtCheckView: View {
             smallestStep: smallestStep
         )
         modelContext.insert(entry)
+        // The smallest step doubles as the task's tiny next step if it has none.
+        let step = smallestStep.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !step.isEmpty && task.tinyNextStep.isEmpty {
+            task.tinyNextStep = step
+            task.touch()
+        }
         try? modelContext.save()
         dismiss()
     }

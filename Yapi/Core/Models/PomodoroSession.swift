@@ -15,6 +15,10 @@ final class PomodoroSession {
     
     /// Optional task this session was for
     var taskTitle: String = ""
+
+    /// Body doubling: what he said he'd work on, and how it went. Both optional.
+    var intention: String = ""
+    var checkIn: String = ""
     
     init(plannedDuration: Int, taskTitle: String = "") {
         self.id = UUID()

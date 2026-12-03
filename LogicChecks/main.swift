@@ -334,11 +334,11 @@ check(bk.settings["yapi.speech.language"] == .string("en-IN"), "string setting k
 check(bk.settings.count == 3, "only plain yapi.* non-secret settings (\(bk.settings.keys.sorted()))")
 if let data = try? bk.encoded(), let json = String(data: data, encoding: .utf8) {
     check(!json.lowercased().contains("composio") && !json.contains("sk-should-not-leak") && !json.contains("bookmark"), "no secrets or per-Mac links in the file")
-    check(json.contains("\"schemaVersion\" : 1"), "schemaVersion written")
+    check(json.contains("\"schemaVersion\" : 2"), "schemaVersion written")
     let back = try? YapiBackup.decode(data)
     check(back == bk, "backup round trip is identical")
     check(back?.counts == YapiBackup.Counts(tasks: 1, habits: 1, checkIns: 2, journal: 1, folders: 1, people: 1, focus: 0, captures: 0, settings: 3), "counts")
-    let newer = json.replacingOccurrences(of: "\"schemaVersion\" : 1", with: "\"schemaVersion\" : 99")
+    let newer = json.replacingOccurrences(of: "\"schemaVersion\" : 2", with: "\"schemaVersion\" : 99")
     do { _ = try YapiBackup.decode(Data(newer.utf8)); check(false, "newer version rejected") }
     catch { check((error as? YapiBackup.ReadError) == .newerVersion(99), "newer version rejected") }
     let notOurs = json.replacingOccurrences(of: "\"app\" : \"Yapi\"", with: "\"app\" : \"Other\"")
@@ -350,38 +350,70 @@ check(plan == YapiBackup.MergePlan(newTasks: 0, newHabits: 1, newJournal: 1, new
 check(YapiBackup.mergedDays(["2026-12-02", "2026-12-01"], ["2026-12-02", "2026-12-03"]) == ["2026-12-01", "2026-12-02", "2026-12-03"], "check-ins union")
 check(YapiBackup.fileName(for: bk.exportedAt) == "Yapi-Backup-2026-12-03.yapibackup", "file name")
 
-// Evidence-informed methods
-// Time estimation tracker
-let est1 = TimeEstimationTracker.EstimateRecord(estimated: 30, actual: 45, date: Date())
+// MARK: Evidence-informed methods (MethodsLogic)
+// Time estimation
+let est1 = MethodsLogic.EstimateRecord(estimated: 30, actual: 45, date: Date())
 check(abs(est1.ratio - 1.5) < 0.01, "estimation ratio 45/30 = 1.5")
-let est2 = TimeEstimationTracker.EstimateRecord(estimated: 60, actual: 50, date: Date())
-check(abs(est2.ratio - 0.83) < 0.02, "estimation ratio 50/60 ≈ 0.83")
-let insight = TimeEstimationTracker.weeklyInsight(from: [est1, est2])
-check(insight != nil && insight!.totalEstimates == 2, "weekly insight from 2 estimates")
-check(insight!.ratioText.contains("close") || insight!.ratioText.contains("longer"), "ratio text: \(insight!.ratioText)")
-check(TimeEstimationTracker.weeklyInsight(from: []) == nil, "no insight from empty")
+let est2 = MethodsLogic.EstimateRecord(estimated: 60, actual: 50, date: Date())
+check(abs(est2.ratio - 0.83) < 0.02, "estimation ratio 50/60 about 0.83")
+let insight = MethodsLogic.estimateInsight(from: [est1, est2])
+check(insight != nil && insight!.totalEstimates == 2, "insight from 2 estimates")
+check(insight!.ratioText == "about what you guess", "ratio text: \(insight!.ratioText)")
+check(MethodsLogic.estimateInsight(from: [est1, est2])?.encouragement == insight?.encouragement, "encouragement is stable")
+check(MethodsLogic.estimateInsight(from: []) == nil, "no insight from empty")
+let guessAt = hcal.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 10))!
+check(MethodsLogic.actualMinutes(from: guessAt, to: guessAt.addingTimeInterval(42 * 60)) == 42, "actual minutes since guess")
+check(MethodsLogic.actualMinutes(from: guessAt, to: guessAt.addingTimeInterval(5)) == 1, "at least 1 minute")
 
-// Gentle reminders throttling
-var reminderService = GentleReminderService()
-reminderService.isEnabled = true
-reminderService.maxPerDay = 3
-reminderService.quietStartHour = 22
-reminderService.quietEndHour = 8
+// Reminder limits (quiet hours and a daily cap)
+let limits = MethodsLogic.ReminderLimits(maxPerDay: 3, quietStartHour: 22, quietEndHour: 8)
 let morning = hcal.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 9))!
 let night = hcal.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 23))!
-check(reminderService.canSendReminder(now: morning, calendar: hcal), "can send in morning")
-check(!reminderService.canSendReminder(now: night, calendar: hcal), "quiet at 11pm")
-check(reminderService.isQuietHour(23) && reminderService.isQuietHour(7) && !reminderService.isQuietHour(12), "quiet hours wrap")
-reminderService.recordReminderSent(now: morning, calendar: hcal)
-reminderService.recordReminderSent(now: morning.addingTimeInterval(600), calendar: hcal)
-reminderService.recordReminderSent(now: morning.addingTimeInterval(1200), calendar: hcal)
-check(!reminderService.canSendReminder(now: morning.addingTimeInterval(1800), calendar: hcal), "maxPerDay throttle")
+check(limits.allows(at: morning, alreadyThatDay: 0, calendar: hcal), "can remind in the morning")
+check(!limits.allows(at: night, alreadyThatDay: 0, calendar: hcal), "quiet at 11 PM")
+check(limits.isQuiet(hour: 23) && limits.isQuiet(hour: 7) && !limits.isQuiet(hour: 12), "quiet hours wrap midnight")
+check(!limits.allows(at: morning, alreadyThatDay: 3, calendar: hcal), "daily cap")
+let siesta = MethodsLogic.ReminderLimits(maxPerDay: 3, quietStartHour: 13, quietEndHour: 15)
+check(siesta.isQuiet(hour: 14) && !siesta.isQuiet(hour: 15) && !siesta.isQuiet(hour: 9), "daytime quiet hours")
+check(!MethodsLogic.ReminderLimits(maxPerDay: 3, quietStartHour: 8, quietEndHour: 8).isQuiet(hour: 8), "same start and end means no quiet hours")
 
-// Weekly review
-let weekStart = WeeklyPlan.weekStart(for: cnow, calendar: hcal)
+// Week starts on Monday
+let weekStart = MethodsLogic.weekStart(for: cnow, calendar: hcal)
 check(hcal.component(.weekday, from: weekStart) == 2, "week starts on Monday: \(weekStart)")
-let lastWeek = hcal.date(byAdding: .day, value: -7, to: weekStart)!
-check(WeeklyPlan.weekStart(for: lastWeek, calendar: hcal) < weekStart, "last week before this week")
+let sunday = hcal.date(from: DateComponents(year: 2026, month: 12, day: 6, hour: 20))!
+check(hcal.isDate(MethodsLogic.weekStart(for: sunday, calendar: hcal), inSameDayAs: hcal.date(from: DateComponents(year: 2026, month: 11, day: 30))!), "Sunday belongs to the week that began Monday")
+
+// When / I'll
+let whenText = MethodsLogic.intentionText(when: "I sit down after lunch", then: "open the doc")
+check(whenText == "When I sit down after lunch, I'll open the doc", "intention text: \(whenText)")
+let parts = MethodsLogic.intentionParts(whenText)
+check(parts.cue == "I sit down after lunch" && parts.action == "open the doc", "intention parts: \(parts)")
+check(MethodsLogic.intentionText(when: "", then: "") == "", "empty intention")
+check(!whenText.contains("\u{2014}"), "no em dash in intention")
+
+// Habit anchor line
+check(MethodsLogic.scheduleLine(schedule: "Every morning", anchor: "After I make coffee") == "Every morning, after I make coffee", "anchor with After")
+check(MethodsLogic.scheduleLine(schedule: "Every morning", anchor: "I brush my teeth") == "Every morning, after I brush my teeth", "anchor without After")
+check(MethodsLogic.scheduleLine(schedule: "Every day", anchor: "  ") == "Every day", "no anchor")
+
+// Schema 1 backups still import (no methods fields at all)
+let v1JSON = """
+{"schemaVersion":1,"app":"Yapi","appVersion":"1.0","exportedAt":"2026-12-01T05:00:00Z",
+ "folders":[],"people":[],"journal":[],"focusSessions":[],"captures":[],"settings":{},
+ "tasks":[{"id":"\(tid.uuidString)","title":"Cook Maggi","notes":"","rawInput":"cook maggi","createdAt":"2026-12-01T05:00:00Z",
+   "duration":1800,"durationWasStated":false,"completed":false,"remindMe":false,"markedAsHard":false,"returnCount":0,
+   "parsedBy":"rules","userEditedFields":false,"lastTouchedAt":"2026-12-01T05:00:00Z","isResting":false,"peopleIDs":[]}],
+ "habits":[{"id":"\(hid.uuidString)","title":"Eat almonds","rawInput":"every morning eat almonds","createdAt":"2026-12-01T05:00:00Z",
+   "recurrenceJSON":"{}","cron":"","remindersOn":false,"isPaused":false,"doneDays":["2026-12-01"],"skippedDays":[]}]}
+"""
+do {
+    let old = try YapiBackup.decode(Data(v1JSON.utf8))
+    check(old.schemaVersion == 1 && old.tasks.count == 1 && old.habits.count == 1, "schema 1 file reads")
+    check(old.tasks[0].implementationIntention == "" && old.tasks[0].estimatedMinutes == 0, "schema 1 task gets method defaults")
+    check(old.habits[0].anchorBehavior == "" && old.pomodoroSessions.isEmpty && old.weeklyPlans.isEmpty, "schema 1 habit and lists default")
+} catch {
+    check(false, "schema 1 file reads: \(error)")
+}
 
 // Backup round-trip with new fields
 struct Minimal {
@@ -409,7 +441,8 @@ let minimal = Minimal(
     ),
     pomodoro: YapiBackup.PomodoroDTO(
         id: UUID(), startedAt: testNow, endedAt: testNow.addingTimeInterval(900), plannedDuration: 900,
-        actualDuration: 900, keptGoing: false, completedFullDuration: true, taskTitle: "Test"
+        actualDuration: 900, keptGoing: true, completedFullDuration: true, taskTitle: "Test",
+        intention: "Write the intro", checkIn: "Got the first part done"
     ),
     thoughtCheck: YapiBackup.ThoughtCheckDTO(
         id: UUID(), createdAt: testNow, aboutWhat: "Essay", worry: "Won't be perfect",
@@ -435,6 +468,7 @@ check(decoded.tasks.first?.estimatedMinutes == 25 && decoded.tasks.first?.actual
 check(decoded.tasks.first?.tinyNextStep == "Open the doc", "tiny step survives")
 check(decoded.habits.first?.anchorBehavior == "After I make coffee", "anchor survives")
 check(decoded.pomodoroSessions.first?.plannedDuration == 900, "pomodoro survives")
+check(decoded.pomodoroSessions.first?.intention == "Write the intro" && decoded.pomodoroSessions.first?.checkIn == "Got the first part done", "body doubling notes survive")
 check(decoded.thoughtChecks.first?.worry == "Won't be perfect", "thought check survives")
 check(decoded.weeklyPlans.first?.intentions.count == 3, "weekly plan survives: \(decoded.weeklyPlans.first?.intentions ?? [])")
 check(decoded.counts.pomodoros == 1 && decoded.counts.thoughtChecks == 1 && decoded.counts.weeklyPlans == 1, "counts right")

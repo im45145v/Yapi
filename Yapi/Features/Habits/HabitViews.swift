@@ -81,7 +81,7 @@ struct HabitPebble: View {
                     .font(DesignTokens.Typography.callout)
                     .foregroundStyle(done ? DesignTokens.Colors.textSecondary : DesignTokens.Colors.textPrimary)
                     .lineLimit(1)
-                Text(resting ? Copy.habitSkippedToday : habit.schedule)
+                Text(resting ? Copy.habitSkippedToday : habit.scheduleLine)
                     .font(DesignTokens.Typography.caption)
                     .foregroundStyle(DesignTokens.Colors.textTertiary)
                     .lineLimit(1)
@@ -131,7 +131,7 @@ struct HabitRiverRow: View {
                 Text(habit.title)
                     .font(DesignTokens.Typography.body)
                     .foregroundStyle(done ? DesignTokens.Colors.textSecondary : DesignTokens.Colors.textPrimary)
-                Text(resting ? Copy.habitSkippedToday : habit.schedule)
+                Text(resting ? Copy.habitSkippedToday : habit.scheduleLine)
                     .font(DesignTokens.Typography.caption)
                     .foregroundStyle(DesignTokens.Colors.textTertiary)
             }
@@ -202,7 +202,7 @@ struct HabitListCard: View {
                                     .font(.system(size: 10))
                                     .foregroundStyle(DesignTokens.Colors.textTertiary)
                             }
-                            Text(habit.isPaused ? Copy.habitPaused : habit.schedule)
+                            Text(habit.isPaused ? Copy.habitPaused : habit.scheduleLine)
                                 .font(DesignTokens.Typography.caption)
                                 .foregroundStyle(DesignTokens.Colors.textSecondary)
                         }
@@ -275,7 +275,7 @@ struct HabitEditorSheet: View {
                 .textFieldStyle(.roundedBorder)
             
             VStack(alignment: .leading, spacing: 4) {
-                TextField(Copy.habitAnchorLabel, text: $anchor)
+                TextField(Copy.habitAnchorPlaceholder, text: $anchor)
                     .textFieldStyle(.roundedBorder)
                 Text(Copy.habitAnchorHelp)
                     .font(DesignTokens.Typography.caption)

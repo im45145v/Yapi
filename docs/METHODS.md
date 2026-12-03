@@ -14,7 +14,8 @@ Yapi incorporates several evidence-based techniques from psychology and behavior
 **Research**: Peter Gollwitzer's work shows that specific "if-then" plans significantly improve follow-through.
 
 **In Yapi**: Optional "When ___, I'll ___" field on tasks.
-- Shown on the task row and in Today view
+- Right-click a task > Helpful methods > Plan When / I'll...
+- Shown as a quiet line under the task in List and Today
 - Example: "When I open my laptop, I'll start by reading one paragraph"
 - Helps bridge the gap between intention and action
 
@@ -25,7 +26,8 @@ Yapi incorporates several evidence-based techniques from psychology and behavior
 **Research**: Behavioral activation from cognitive-behavioral therapy shows that small, concrete actions help overcome avoidance and inertia.
 
 **In Yapi**:
-- When a task has been open a while or you tap "I'm stuck", Yapi suggests breaking it into one step under 2 minutes
+- Right-click a task > Helpful methods > Feeling stuck? Tiny step... (Yapi never pops this up by itself)
+- Pick one step under 2 minutes; save it for later or mark it done
 - Optional 1-5 mood rating before and after
 - Example: "Open the doc" instead of "Write essay"
 - All data saved locally, never shared
@@ -37,8 +39,8 @@ Yapi incorporates several evidence-based techniques from psychology and behavior
 **Research**: Many people with ADHD experience "time blindness" - difficulty estimating how long tasks take. Practice with gentle feedback helps calibrate internal time sense.
 
 **In Yapi**:
-- Optional estimate (in minutes) when starting a task
-- Yapi times the actual duration
+- Right-click a task > Helpful methods > Guess how long...
+- When you tick the task done, Yapi notes the minutes since your guess
 - Weekly "your guesses vs actual" insight in Patterns
 - Shows whether guesses tend to be quicker, close, or longer than reality
 - **No scores, no red, no judgment** - just gentle calibration
@@ -67,7 +69,8 @@ Yapi incorporates several evidence-based techniques from psychology and behavior
   - What's the worry?
   - What's a kinder version of that thought?
   - What's the smallest step you could take?
-- Saved to Journal, never shown as "shame"
+- Right-click a task > Helpful methods > Thought check...
+- Saved locally (and in backups); the smallest step becomes the task's tiny step if it has none
 - Example: "It has to be perfect" → "I can try it and adjust" → "Open the doc and read one sentence"
 
 **Reference**: Beck, J. S. (2011). *Cognitive Behavior Therapy: Basics and Beyond* (2nd ed.). Guilford Press.
@@ -77,7 +80,9 @@ Yapi incorporates several evidence-based techniques from psychology and behavior
 **Research**: Time-boxing helps focus, but rigid rules can interfere with hyperfocus. Flexibility respects neurodivergent work patterns.
 
 **In Yapi**:
-- Choose 10, 15, or 25 minutes (or custom)
+- Focus > Flexible timer..., or right-click a task > Helpful methods > Focus timer...
+- Choose 10, 15, or 25 minutes
+- "Keep going" adds 5 minutes; closing the sheet still records the time
 - At the end: "Keep going" (hyperfocus-friendly) or "Take a break"
 - No rigid rules, no shame for adjusting
 - Note: "No rigid rules. If you're in flow, keep going."
@@ -107,11 +112,10 @@ Yapi incorporates several evidence-based techniques from psychology and behavior
 **Research**: Action-oriented reminders are more effective than guilt-based ones. Too many reminders cause alert fatigue.
 
 **In Yapi**:
-- Opt-in
+- Off by default (Settings > Gentle reminders). It is a limit layer on top of the existing per-task "Remind me"
 - Action-worded (e.g., "Time to start" not "You're late")
 - Max a few per day (user configurable, default 3)
 - Quiet hours (default 10 PM to 8 AM)
-- Passive notification level, no sound
 - Uses UserNotifications (local, no network)
 
 **Reference**: McDaniel, M. A., & Einstein, G. O. (2007). *Prospective Memory*. Sage Publications.
@@ -189,3 +193,21 @@ Throughout Yapi, the copy is:
 ---
 
 *These methods are based on published research but adapted for a personal productivity context. They are not substitutes for professional mental health care. If you're struggling, please reach out to a qualified therapist or counselor.*
+
+
+## Where to find each one
+
+| Method | Where |
+|---|---|
+| When / I'll, tiny step, thought check, guess how long, focus timer | Right-click any task (Today, List, Upcoming) > Helpful methods |
+| Body doubling | The focus timer: optional "What will you work on?", the companion "working beside you", optional "How did it go?" |
+| Flexible timer | Focus > Flexible timer... |
+| Habit stacking | New or edit habit sheet: "After I make coffee"; shown under the habit's schedule |
+| Time estimation insight | Patterns: "Your guesses vs actual" card |
+| Weekly review | Patterns > Weekly review..., menu bar More > Week, or `yapi://weekly-review`. Never opens by itself |
+| Gentle reminders | Settings > Gentle reminders (off by default): daily cap and quiet hours |
+| Launch at login | Settings (off by default) |
+
+None of these use the network. Data model changes are additive (new optional
+fields with defaults, three new models), so existing stores migrate in place.
+Backups are schema 2; schema 1 files still import (missing fields default).

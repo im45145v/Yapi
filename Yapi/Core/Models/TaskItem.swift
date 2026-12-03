@@ -113,6 +113,21 @@ final class TaskItem {
 
     func touch() { lastTouchedAt = Date() }
 
+    /// One quiet line for rows: his When / I'll plan, else the tiny next step,
+    /// plus a pending time guess. Nil when none of these are set.
+    var methodsCaption: String? {
+        var parts: [String] = []
+        if !implementationIntention.isEmpty {
+            parts.append(implementationIntention)
+        } else if !tinyNextStep.isEmpty && tinyStepCompletedAt == nil {
+            parts.append(Copy.taskTinyStep + ": " + tinyNextStep)
+        }
+        if !completed && estimatedMinutes > 0 && actualMinutes == 0 {
+            parts.append(String(format: Copy.estimateGuessed, estimatedMinutes))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     func incrementReturn() {
         returnCount += 1
         touch()
@@ -121,6 +136,10 @@ final class TaskItem {
     func complete() {
         completed = true
         completedAt = Date()
+        // Time estimation practice: how long it really took since his guess.
+        if estimatedMinutes > 0, actualMinutes == 0, let guessedAt = estimateRecordedAt {
+            actualMinutes = MethodsLogic.actualMinutes(from: guessedAt, to: completedAt ?? Date())
+        }
         touch()
     }
 

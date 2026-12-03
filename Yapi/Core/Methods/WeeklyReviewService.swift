@@ -9,6 +9,7 @@ enum WeeklyReviewService {
         let lastWeekTasks: [TaskItem]
         let lastWeekHabits: [(Habit, Int, Int)]  // habit, completed, total
         let lastWeekPlan: WeeklyPlan?
+        var openTasks: [TaskItem] = []
         
         var completedTasksCount: Int {
             lastWeekTasks.filter { $0.completed }.count
@@ -31,10 +32,14 @@ enum WeeklyReviewService {
         let lastWeekStart = calendar.date(byAdding: .day, value: -7, to: weekStart) ?? weekStart
         let lastWeekEnd = calendar.date(byAdding: .day, value: -1, to: weekStart) ?? weekStart
         
+        // Planned for last week, or finished last week whenever it was planned.
         let lastWeekTasks = tasks.filter { task in
+            if let done = task.completedAt, done >= lastWeekStart, done < weekStart { return true }
             guard let day = task.day else { return false }
             return day >= lastWeekStart && day <= lastWeekEnd
         }
+        let openTasks = tasks.filter { !$0.completed && !$0.isResting }
+            .sorted { $0.lastTouchedAt > $1.lastTouchedAt }
         
         let lastWeekHabits: [(Habit, Int, Int)] = habits.map { habit in
             var completedDays = 0
@@ -62,7 +67,8 @@ enum WeeklyReviewService {
             currentWeekStart: weekStart,
             lastWeekTasks: lastWeekTasks,
             lastWeekHabits: lastWeekHabits,
-            lastWeekPlan: lastWeekPlan
+            lastWeekPlan: lastWeekPlan,
+            openTasks: openTasks
         )
     }
     
@@ -71,12 +77,12 @@ enum WeeklyReviewService {
         var parts: [String] = []
         
         if data.completedTasksCount > 0 {
-            parts.append("You completed \(data.completedTasksCount) things")
+            parts.append(data.completedTasksCount == 1 ? "You finished 1 thing" : "You finished \(data.completedTasksCount) things")
         }
         
         let habitsDone = data.lastWeekHabits.filter { $0.1 > 0 }.count
         if habitsDone > 0 {
-            parts.append("kept up with \(habitsDone) habits")
+            parts.append(habitsDone == 1 ? "kept up with 1 habit" : "kept up with \(habitsDone) habits")
         }
         
         if parts.isEmpty {
@@ -100,6 +106,10 @@ enum WeeklyReviewService {
             suggestions.append("Keep showing up for: \(returnedTo.first?.title ?? "that one")")
         }
         
+        // Then a few open tasks he touched recently, as plain titles.
+        for task in data.openTasks where suggestions.count < 4 {
+            if !suggestions.contains(where: { $0.hasSuffix(task.title) }) { suggestions.append(task.title) }
+        }
         return suggestions
     }
 }

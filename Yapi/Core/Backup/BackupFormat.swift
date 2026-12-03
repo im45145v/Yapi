@@ -67,15 +67,16 @@ struct YapiBackup: Codable, Equatable {
         var lastTouchedAt: Date
         var isResting: Bool
         var peopleIDs: [UUID]
-        var implementationIntention: String
-        var estimatedMinutes: Int
-        var actualMinutes: Int
-        var estimateRecordedAt: Date?
-        var tinyNextStep: String
-        var tinyStepMoodBefore: Int
-        var tinyStepMoodAfter: Int
-        var tinyStepCompletedAt: Date?
-        var stuckMarkedAt: Date?
+        // Schema 2 (methods). Defaults keep schema 1 files readable.
+        var implementationIntention: String = ""
+        var estimatedMinutes: Int = 0
+        var actualMinutes: Int = 0
+        var estimateRecordedAt: Date? = nil
+        var tinyNextStep: String = ""
+        var tinyStepMoodBefore: Int = 0
+        var tinyStepMoodAfter: Int = 0
+        var tinyStepCompletedAt: Date? = nil
+        var stuckMarkedAt: Date? = nil
     }
 
     struct HabitDTO: Codable, Equatable {
@@ -91,7 +92,7 @@ struct YapiBackup: Codable, Equatable {
         /// Check-ins: "2026-12-03" day keys.
         var doneDays: [String]
         var skippedDays: [String]
-        var anchorBehavior: String
+        var anchorBehavior: String = ""
     }
 
     struct JournalDTO: Codable, Equatable {
@@ -134,6 +135,8 @@ struct YapiBackup: Codable, Equatable {
         var keptGoing: Bool
         var completedFullDuration: Bool
         var taskTitle: String
+        var intention: String = ""
+        var checkIn: String = ""
     }
     
     struct ThoughtCheckDTO: Codable, Equatable {
@@ -311,5 +314,101 @@ struct YapiBackup: Codable, Equatable {
     /// Union of check-in days, sorted, for a habit present on both Macs.
     static func mergedDays(_ a: [String], _ b: [String]) -> [String] {
         Array(Set(a).union(b)).sorted()
+    }
+}
+
+
+// MARK: - Reading older files
+
+// Schema 1 files have no methods fields. These decoders fill the gaps with
+// defaults so a backup made before the methods features still imports.
+
+extension YapiBackup {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
+        app = try c.decodeIfPresent(String.self, forKey: .app) ?? "Yapi"
+        appVersion = try c.decodeIfPresent(String.self, forKey: .appVersion) ?? ""
+        exportedAt = try c.decodeIfPresent(Date.self, forKey: .exportedAt) ?? Date()
+        folders = try c.decodeIfPresent([FolderDTO].self, forKey: .folders) ?? []
+        people = try c.decodeIfPresent([PersonDTO].self, forKey: .people) ?? []
+        tasks = try c.decodeIfPresent([TaskDTO].self, forKey: .tasks) ?? []
+        habits = try c.decodeIfPresent([HabitDTO].self, forKey: .habits) ?? []
+        journal = try c.decodeIfPresent([JournalDTO].self, forKey: .journal) ?? []
+        focusSessions = try c.decodeIfPresent([FocusDTO].self, forKey: .focusSessions) ?? []
+        captures = try c.decodeIfPresent([CaptureDTO].self, forKey: .captures) ?? []
+        pomodoroSessions = try c.decodeIfPresent([PomodoroDTO].self, forKey: .pomodoroSessions) ?? []
+        thoughtChecks = try c.decodeIfPresent([ThoughtCheckDTO].self, forKey: .thoughtChecks) ?? []
+        weeklyPlans = try c.decodeIfPresent([WeeklyPlanDTO].self, forKey: .weeklyPlans) ?? []
+        settings = try c.decodeIfPresent([String: SettingValue].self, forKey: .settings) ?? [:]
+    }
+}
+
+extension YapiBackup.TaskDTO {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        rawInput = try c.decodeIfPresent(String.self, forKey: .rawInput) ?? ""
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        scheduledDate = try c.decodeIfPresent(Date.self, forKey: .scheduledDate)
+        scheduledTime = try c.decodeIfPresent(Date.self, forKey: .scheduledTime)
+        duration = try c.decodeIfPresent(TimeInterval.self, forKey: .duration) ?? 1800
+        durationWasStated = try c.decodeIfPresent(Bool.self, forKey: .durationWasStated) ?? false
+        completed = try c.decodeIfPresent(Bool.self, forKey: .completed) ?? false
+        remindMe = try c.decodeIfPresent(Bool.self, forKey: .remindMe) ?? false
+        completedAt = try c.decodeIfPresent(Date.self, forKey: .completedAt)
+        markedAsHard = try c.decodeIfPresent(Bool.self, forKey: .markedAsHard) ?? false
+        returnCount = try c.decodeIfPresent(Int.self, forKey: .returnCount) ?? 0
+        inferredFolder = try c.decodeIfPresent(String.self, forKey: .inferredFolder)
+        parsedBy = try c.decodeIfPresent(String.self, forKey: .parsedBy) ?? ""
+        userEditedFields = try c.decodeIfPresent(Bool.self, forKey: .userEditedFields) ?? false
+        lastTouchedAt = try c.decodeIfPresent(Date.self, forKey: .lastTouchedAt) ?? createdAt
+        isResting = try c.decodeIfPresent(Bool.self, forKey: .isResting) ?? false
+        peopleIDs = try c.decodeIfPresent([UUID].self, forKey: .peopleIDs) ?? []
+        implementationIntention = try c.decodeIfPresent(String.self, forKey: .implementationIntention) ?? ""
+        estimatedMinutes = try c.decodeIfPresent(Int.self, forKey: .estimatedMinutes) ?? 0
+        actualMinutes = try c.decodeIfPresent(Int.self, forKey: .actualMinutes) ?? 0
+        estimateRecordedAt = try c.decodeIfPresent(Date.self, forKey: .estimateRecordedAt)
+        tinyNextStep = try c.decodeIfPresent(String.self, forKey: .tinyNextStep) ?? ""
+        tinyStepMoodBefore = try c.decodeIfPresent(Int.self, forKey: .tinyStepMoodBefore) ?? 0
+        tinyStepMoodAfter = try c.decodeIfPresent(Int.self, forKey: .tinyStepMoodAfter) ?? 0
+        tinyStepCompletedAt = try c.decodeIfPresent(Date.self, forKey: .tinyStepCompletedAt)
+        stuckMarkedAt = try c.decodeIfPresent(Date.self, forKey: .stuckMarkedAt)
+    }
+}
+
+extension YapiBackup.HabitDTO {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        rawInput = try c.decodeIfPresent(String.self, forKey: .rawInput) ?? ""
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        recurrenceJSON = try c.decodeIfPresent(String.self, forKey: .recurrenceJSON) ?? ""
+        cron = try c.decodeIfPresent(String.self, forKey: .cron) ?? ""
+        folderName = try c.decodeIfPresent(String.self, forKey: .folderName)
+        remindersOn = try c.decodeIfPresent(Bool.self, forKey: .remindersOn) ?? false
+        isPaused = try c.decodeIfPresent(Bool.self, forKey: .isPaused) ?? false
+        doneDays = try c.decodeIfPresent([String].self, forKey: .doneDays) ?? []
+        skippedDays = try c.decodeIfPresent([String].self, forKey: .skippedDays) ?? []
+        anchorBehavior = try c.decodeIfPresent(String.self, forKey: .anchorBehavior) ?? ""
+    }
+}
+
+extension YapiBackup.PomodoroDTO {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        startedAt = try c.decode(Date.self, forKey: .startedAt)
+        endedAt = try c.decodeIfPresent(Date.self, forKey: .endedAt)
+        plannedDuration = try c.decodeIfPresent(Int.self, forKey: .plannedDuration) ?? 1500
+        actualDuration = try c.decodeIfPresent(Int.self, forKey: .actualDuration) ?? 0
+        keptGoing = try c.decodeIfPresent(Bool.self, forKey: .keptGoing) ?? false
+        completedFullDuration = try c.decodeIfPresent(Bool.self, forKey: .completedFullDuration) ?? false
+        taskTitle = try c.decodeIfPresent(String.self, forKey: .taskTitle) ?? ""
+        intention = try c.decodeIfPresent(String.self, forKey: .intention) ?? ""
+        checkIn = try c.decodeIfPresent(String.self, forKey: .checkIn) ?? ""
     }
 }

@@ -62,7 +62,7 @@ enum BackupService {
         b.pomodoroSessions = try context.fetch(FetchDescriptor<PomodoroSession>(sortBy: [SortDescriptor(\.startedAt)])).map {
             .init(id: $0.id, startedAt: $0.startedAt, endedAt: $0.endedAt, plannedDuration: $0.plannedDuration,
                   actualDuration: $0.actualDuration, keptGoing: $0.keptGoing, completedFullDuration: $0.completedFullDuration,
-                  taskTitle: $0.taskTitle)
+                  taskTitle: $0.taskTitle, intention: $0.intention, checkIn: $0.checkIn)
         }
         b.thoughtChecks = try context.fetch(FetchDescriptor<ThoughtCheckEntry>(sortBy: [SortDescriptor(\.createdAt)])).map {
             .init(id: $0.id, createdAt: $0.createdAt, aboutWhat: $0.aboutWhat, worry: $0.worry,
@@ -246,6 +246,8 @@ enum BackupService {
             p.actualDuration = d.actualDuration
             p.keptGoing = d.keptGoing
             p.completedFullDuration = d.completedFullDuration
+            p.intention = d.intention
+            p.checkIn = d.checkIn
             context.insert(p)
         }
         

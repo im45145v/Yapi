@@ -233,11 +233,20 @@ struct ListTaskRow: View {
                 .fill(DesignTokens.Colors.folder(task.inferredFolder))
                 .frame(width: 6, height: 6)
 
-            Text(task.title)
-                .font(DesignTokens.Typography.body)
-                .foregroundStyle(task.completed ? DesignTokens.Colors.textSecondary : DesignTokens.Colors.textPrimary)
-                .lineLimit(1)
-                .truncationMode(.tail)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(task.title)
+                    .font(DesignTokens.Typography.body)
+                    .foregroundStyle(task.completed ? DesignTokens.Colors.textSecondary : DesignTokens.Colors.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if !task.completed, let caption = task.methodsCaption {
+                    Text(caption)
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
 
             if !task.people.isEmpty {
                 Text(task.people.map(\.name).joined(separator: ", "))
