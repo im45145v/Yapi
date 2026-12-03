@@ -243,6 +243,7 @@ struct HabitEditorSheet: View {
     }
 
     @State private var title = ""
+    @State private var anchor = ""
     @State private var mode: RepeatMode = .daily
     @State private var days: Set<Int> = [2]
     @State private var interval = 2
@@ -272,6 +273,15 @@ struct HabitEditorSheet: View {
 
             TextField(Copy.habitNamePlaceholder, text: $title)
                 .textFieldStyle(.roundedBorder)
+            
+            VStack(alignment: .leading, spacing: 4) {
+                TextField(Copy.habitAnchorLabel, text: $anchor)
+                    .textFieldStyle(.roundedBorder)
+                Text(Copy.habitAnchorHelp)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             Picker(Copy.habitRepeat, selection: $mode) {
                 ForEach(RepeatMode.allCases) { m in Text(m.title).tag(m) }
@@ -361,6 +371,7 @@ struct HabitEditorSheet: View {
         guard let habit else { return }
         let r = habit.recurrence
         title = habit.title
+        anchor = habit.anchorBehavior
         remind = habit.remindersOn
         switch r.kind {
         case .cron:
@@ -404,12 +415,15 @@ struct HabitEditorSheet: View {
             }
         }
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanAnchor = anchor.trimmingCharacters(in: .whitespacesAndNewlines)
         if let habit {
             habit.title = cleanTitle
+            habit.anchorBehavior = cleanAnchor
             habit.recurrence = r
             habit.remindersOn = remind && canRemind
         } else {
             let made = Habit(title: cleanTitle, rawInput: cleanTitle, recurrence: r)
+            made.anchorBehavior = cleanAnchor
             made.remindersOn = remind && canRemind
             modelContext.insert(made)
         }

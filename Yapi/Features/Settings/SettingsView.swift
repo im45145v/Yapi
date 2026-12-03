@@ -51,6 +51,8 @@ struct SettingsView: View {
                     .font(DesignTokens.Typography.caption)
                     .foregroundStyle(DesignTokens.Colors.textSecondary)
             }
+            
+            GentleRemindersSettingsSection()
 
             Section(Copy.settingsVoice) {
                 Picker(Copy.settingsVoiceLanguage, selection: $captureLanguage) {
@@ -131,6 +133,13 @@ struct SettingsView: View {
                 Text(Copy.insightsStores)
                     .font(DesignTokens.Typography.caption)
                     .foregroundStyle(DesignTokens.Colors.textSecondary)
+            }
+            
+            Section(Copy.settingsMethods) {
+                Text(Copy.settingsMethodsNote)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Section(Copy.settingsData) {
@@ -369,6 +378,40 @@ struct ComposioSettingsSection: View {
                 .foregroundStyle(DesignTokens.Colors.success)
         case .problem(let message):
             Text(message).font(DesignTokens.Typography.caption).foregroundStyle(DesignTokens.Colors.textSecondary)
+        }
+    }
+}
+
+/// Gentle reminders: opt-in, action-worded, throttled, quiet hours
+struct GentleRemindersSettingsSection: View {
+    @ObservedObject private var service = GentleReminderService.shared
+    
+    var body: some View {
+        Section(Copy.gentleRemindersTitle) {
+            Toggle(Copy.gentleRemindersToggle, isOn: $service.isEnabled)
+                .onChange(of: service.isEnabled) { _, _ in service.saveSettings() }
+            
+            if service.isEnabled {
+                Stepper(String(format: Copy.gentleRemindersMaxPerDay, service.maxPerDay), value: $service.maxPerDay, in: 1...10)
+                    .onChange(of: service.maxPerDay) { _, _ in service.saveSettings() }
+                
+                HStack {
+                    Text(Copy.gentleRemindersQuietHours)
+                    Spacer()
+                    Text(String(format: "%02d:00", service.quietStartHour))
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    Text("to")
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    Text(String(format: "%02d:00", service.quietEndHour))
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                }
+                
+                Text(Copy.gentleRemindersNote)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }
