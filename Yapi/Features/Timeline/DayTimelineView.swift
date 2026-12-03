@@ -20,10 +20,16 @@ struct DayTimelineView: View {
     @Query(sort: \Habit.createdAt) private var habits: [Habit]
     /// Optional, read-only, off by default (Settings).
     @ObservedObject private var macCalendar = MacCalendarService.shared
+    @ObservedObject private var composio = ComposioCalendarService.shared
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             content(now: context.date)
+        }
+        // Google events (Composio) only when he turned that on; refreshed per day shown.
+        .task(id: appState.viewingDay) {
+            guard composio.showsEventsInToday else { return }
+            await composio.loadEvents(on: appState.viewingDay ?? Date())
         }
     }
 
@@ -102,7 +108,7 @@ struct DayTimelineView: View {
             guard let at = task.completedAt else { return false }
             return cal.isDate(at, inSameDayAs: day)
         }
-        let calendarEvents = macCalendar.events(on: day)
+        let calendarEvents = (macCalendar.events(on: day) + composio.cachedEvents(on: day)).sorted { ($0.isAllDay ? 0 : 1, $0.start) < ($1.isAllDay ? 0 : 1, $1.start) }
         let nothing = items.isEmpty && anyTime.isEmpty && anyTimeHabits.isEmpty && doneThatDay.isEmpty && calendarEvents.isEmpty
 
         return ScrollView {
@@ -452,10 +458,16 @@ private struct TaskContextMenu: ViewModifier {
     let task: TaskItem
     @Environment(\.modelContext) private var modelContext
     @EnvironmentObject var appState: AppState
+    @ObservedObject private var composio = ComposioCalendarService.shared
+    @State private var addingToCalendar = false
 
     func body(content: Content) -> some View {
         content.contextMenu {
             Button(Copy.taskStartFocus) { appState.startFocus(on: task) }
+            // Only when he turned on Google Calendar (Composio) in Settings.
+            if composio.isEnabled {
+                Button(Copy.taskAddToGoogleCalendar) { addingToCalendar = true }
+            }
             Button(task.markedAsHard ? Copy.taskUnmarkHard : Copy.taskMarkHard) {
                 task.markedAsHard.toggle()
                 save()
@@ -481,6 +493,9 @@ private struct TaskContextMenu: ViewModifier {
                 modelContext.delete(task)
                 save()
             }
+        }
+        .sheet(isPresented: $addingToCalendar) {
+            AddTaskToCalendarSheet(task: task)
         }
     }
 

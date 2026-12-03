@@ -103,6 +103,10 @@ struct SettingsView: View {
 
             MacCalendarSettingsSection()
 
+            ComposioSettingsSection()
+
+            BackupSettingsSection()
+
             Section(Copy.settingsParser) {
                 Toggle(Copy.settingsParserOnDevice, isOn: $onDeviceEnabled)
                     .onChange(of: onDeviceEnabled) { _, _ in parser.refreshStatus() }
@@ -272,5 +276,271 @@ struct MacCalendarSettingsSection: View {
             }
         }
         .onAppear { macCalendar.refresh() }
+    }
+}
+
+
+/// Optional Google Calendar through Composio, and the AI "add to calendar"
+/// helper. Both off by default; Yapi works fully with both off.
+struct ComposioSettingsSection: View {
+    @AppStorage(ComposioCalendarService.enabledKey) private var enabled = false
+    @AppStorage(ComposioCalendarService.assistantKey) private var assistant = false
+    @AppStorage(ComposioCalendarService.showEventsKey) private var showEvents = false
+    @ObservedObject private var composio = ComposioCalendarService.shared
+    @State private var keyField = ""
+
+    var body: some View {
+        Section(Copy.composioSection) {
+            Toggle(Copy.composioToggle, isOn: $enabled)
+                .onChange(of: enabled) { _, _ in composio.settingsChanged() }
+            Text(Copy.composioPrivacy)
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if enabled {
+                if composio.hasKey {
+                    HStack {
+                        Label(Copy.composioKeySaved, systemImage: "key.fill")
+                            .font(DesignTokens.Typography.callout)
+                        Spacer()
+                        Button(Copy.composioRemoveKey) { composio.removeKey() }
+                    }
+                } else {
+                    HStack {
+                        SecureField(Copy.composioKeyPlaceholder, text: $keyField)
+                            .textFieldStyle(.roundedBorder)
+                        Button(Copy.composioSaveKey) {
+                            composio.saveKey(keyField)
+                            keyField = ""
+                        }
+                        .disabled(keyField.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                    Text(Copy.composioKeyNote)
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                }
+
+                HStack(spacing: 8) {
+                    statusLabel
+                    Spacer()
+                    switch composio.state {
+                    case .connected:
+                        Button(Copy.composioDisconnect) { Task { await composio.disconnect() } }
+                    case .connecting:
+                        Button(Copy.composioCancel) { composio.cancelConnect() }
+                    case .notConnected, .problem:
+                        Button(Copy.composioConnect) { composio.connect() }
+                            .disabled(!composio.hasKey)
+                    default:
+                        EmptyView()
+                    }
+                }
+
+                Toggle(Copy.calendarAssistantToggle, isOn: $assistant)
+                Text(Copy.calendarAssistantNote)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Toggle(Copy.composioShowEvents, isOn: $showEvents)
+                    .disabled(!composio.isConnected)
+            }
+        }
+        .onAppear { if enabled { Task { await composio.refresh() } } }
+    }
+
+    @ViewBuilder
+    private var statusLabel: some View {
+        switch composio.state {
+        case .off:
+            EmptyView()
+        case .needsKey:
+            Text(Copy.composioStatusNeedsKey).font(DesignTokens.Typography.caption).foregroundStyle(DesignTokens.Colors.textSecondary)
+        case .notConnected:
+            Text(Copy.composioStatusNotConnected).font(DesignTokens.Typography.caption).foregroundStyle(DesignTokens.Colors.textSecondary)
+        case .connecting:
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text(Copy.composioStatusConnecting).font(DesignTokens.Typography.caption).foregroundStyle(DesignTokens.Colors.textSecondary)
+            }
+        case .connected:
+            Label(Copy.composioStatusConnected, systemImage: "checkmark.circle.fill")
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.success)
+        case .problem(let message):
+            Text(message).font(DesignTokens.Typography.caption).foregroundStyle(DesignTokens.Colors.textSecondary)
+        }
+    }
+}
+
+/// Move Yapi to a new Mac: export one readable file, import it there.
+struct BackupSettingsSection: View {
+    @Environment(\.modelContext) private var modelContext
+    @AppStorage(BackupService.autoExportKey) private var autoExport = false
+    @State private var message: String?
+    @State private var preview: BackupService.Preview?
+    @State private var folderName: String? = BackupService.autoExportFolderName
+    @State private var lastExport: Date? = BackupService.lastAutoExport
+
+    var body: some View {
+        Section(Copy.backupSection) {
+            Text(Copy.backupNote)
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button(Copy.backupExport, action: exportNow)
+                Button(Copy.backupImport, action: chooseImport)
+                Spacer()
+            }
+            if let message {
+                Text(message)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+            }
+            Toggle(Copy.backupAutoToggle, isOn: $autoExport)
+                .onChange(of: autoExport) { _, on in
+                    if on, folderName == nil { chooseFolder() }
+                    if on { BackupService.autoExportIfDue(context: modelContext); lastExport = BackupService.lastAutoExport }
+                }
+            if autoExport {
+                HStack {
+                    Text(folderName.map { String(format: Copy.backupAutoFolder, $0) } ?? Copy.backupAutoNoFolder)
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    Spacer()
+                    Button(Copy.backupChooseFolder, action: chooseFolder)
+                }
+                if let lastExport {
+                    Text(String(format: Copy.backupAutoLast, Format.day(lastExport), Format.time(lastExport)))
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                }
+            }
+        }
+        .sheet(item: Binding(get: { preview.map(PreviewBox.init) }, set: { preview = $0?.preview })) { box in
+            BackupImportSheet(preview: box.preview) { mode in
+                apply(box.preview, mode: mode)
+            } onCancel: {
+                preview = nil
+            }
+        }
+    }
+
+    private struct PreviewBox: Identifiable {
+        let preview: BackupService.Preview
+        var id: URL { preview.url }
+    }
+
+    private func exportNow() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = YapiBackup.fileName()
+        panel.allowedContentTypes = [BackupService.contentType]
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let backup = try BackupService.makeBackup(context: modelContext)
+            try BackupService.write(backup, to: url)
+            let c = backup.counts
+            message = String(format: Copy.backupExported, c.tasks, c.habits, c.journal)
+        } catch {
+            message = Copy.backupFailed
+        }
+    }
+
+    private func chooseImport() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [BackupService.contentType, .json]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            preview = try BackupService.preview(url: url, context: modelContext)
+            message = nil
+        } catch YapiBackup.ReadError.newerVersion {
+            message = Copy.backupNewer
+        } catch {
+            message = Copy.backupUnreadable
+        }
+    }
+
+    private func apply(_ preview: BackupService.Preview, mode: BackupService.Mode) {
+        do {
+            let safety = try BackupService.apply(preview.backup, mode: mode, context: modelContext)
+            message = mode == .replace
+                ? String(format: Copy.backupReplaced, safety?.lastPathComponent ?? "")
+                : String(format: Copy.backupMerged, preview.plan.newTasks, preview.plan.newHabits)
+        } catch {
+            message = Copy.backupFailed
+        }
+        self.preview = nil
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = Copy.backupChooseFolder
+        guard panel.runModal() == .OK, let url = panel.url else {
+            if folderName == nil { autoExport = false }
+            return
+        }
+        do {
+            try BackupService.rememberFolder(url)
+            folderName = url.lastPathComponent
+        } catch {
+            message = Copy.backupFailed
+            autoExport = false
+        }
+    }
+}
+
+/// Counts first, then merge or replace.
+struct BackupImportSheet: View {
+    let preview: BackupService.Preview
+    var onChoose: (BackupService.Mode) -> Void
+    var onCancel: () -> Void
+
+    var body: some View {
+        let c = preview.backup.counts
+        VStack(alignment: .leading, spacing: 12) {
+            Text(Copy.backupImportTitle).font(DesignTokens.Typography.title3)
+            Text(String(format: Copy.backupImportFrom, Format.day(preview.backup.exportedAt), Format.time(preview.backup.exportedAt)))
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
+                row(Copy.backupCountTasks, c.tasks)
+                row(Copy.backupCountHabits, c.habits)
+                row(Copy.backupCountCheckIns, c.checkIns)
+                row(Copy.backupCountJournal, c.journal)
+                row(Copy.backupCountFolders, c.folders)
+                row(Copy.backupCountSettings, c.settings)
+            }
+            Text(String(format: Copy.backupMergeExplain, preview.plan.newTasks, preview.plan.newHabits, preview.plan.skipped))
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(Copy.backupReplaceExplain)
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button(Copy.backupCancel, action: onCancel)
+                Spacer()
+                Button(Copy.backupReplace) { onChoose(.replace) }
+                Button(Copy.backupMerge) { onChoose(.merge) }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(18)
+        .frame(width: 420)
+    }
+
+    private func row(_ label: String, _ n: Int) -> some View {
+        GridRow {
+            Text(label).font(DesignTokens.Typography.callout)
+            Text("\(n)").font(DesignTokens.Typography.callout).monospacedDigit()
+        }
     }
 }

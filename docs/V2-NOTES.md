@@ -437,3 +437,28 @@ Written with the Mac offline: only `swiftc -parse` on every file and LogicChecks
   added. See `docs/INTEGRATIONS.md` (EventKit vs later Google OAuth vs Composio).
 - Needs a Mac compile and click-through: all of the above; the calendar
   permission prompt; whether the sandbox entitlement is enough for EventKit.
+
+
+## 3 Dec 2026: optional Google Calendar (Composio), calendar helper, backup
+
+- **All optional, all off by default.** With the toggles off Yapi behaves
+  exactly as before: no network, no calendar card, no "Add to Google
+  Calendar" in task menus.
+- **Google Calendar through Composio**: Settings section with key (Keychain
+  only), Connect (opens Composio's Google sign-in in the browser), status,
+  Disconnect, "Show my Google events in Today". Details and the privacy note
+  (data passes through Composio's servers) in `docs/INTEGRATIONS.md`.
+- **Calendar helper (AI)**: "add to calendar: meeting with Prem tomorrow 4pm
+  for 30 min" in the bar shows a confirmation card (title, date and time,
+  length). Only a click on "Add to Google Calendar" creates the event (no
+  guests, no Meet link, no emails). Return never creates it. Task right-click
+  has "Add to Google Calendar...". Parsing is on-device.
+- **Move to a new Mac**: export/import a readable `.yapibackup` JSON with
+  schemaVersion; merge (dedupe by id) or replace (safety copy first); optional
+  daily export to a picked folder. See `docs/BACKUP.md`.
+- Entitlements added: `network.client` (Composio only), `files.bookmarks.app-scope`
+  (daily backup folder).
+- Built and installed on the Mac on 3 Dec. LogicChecks: all passed, with new
+  event-parser and backup round-trip checks. The bar card was checked live:
+  it shows, Return does not save or create anything, Esc closes. Composio
+  calls are not verified end to end (needs his key and Google sign-in).

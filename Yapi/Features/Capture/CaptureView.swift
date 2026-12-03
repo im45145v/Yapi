@@ -23,6 +23,7 @@ struct CaptureView: View {
 
     @StateObject private var speech = SpeechService()
     @StateObject private var parser = ParserService()
+    @ObservedObject private var composio = ComposioCalendarService.shared
 
     enum Mode: Equatable { case starting, listening, typing, understanding, saved }
 
@@ -84,6 +85,13 @@ struct CaptureView: View {
     @State private var actionPreview: String?
     /// Undo for actions on existing items, by SavedItem id.
     @State private var reverts: [UUID: () -> Void] = [:]
+    /// Calendar helper (only when he turned it on in Settings). An explicit
+    /// "add to calendar ..." shows the card; an event-like task offers it.
+    @State private var eventProposal: EventProposal?
+    @State private var eventOffer: EventProposal?
+    @State private var eventCardKey = UUID()
+    @State private var eventAdded = false
+    @State private var eventDismissedText: String?
     @State private var sessionStart = Date()
     @FocusState private var inputFocused: Bool
     @FocusState private var spellFocused: Bool
@@ -107,6 +115,14 @@ struct CaptureView: View {
             if mode == .typing {
                 if previews.count > 1 {
                     previewList
+                } else if let eventProposal, composio.assistantEnabled, !trimmed(inputText).isEmpty {
+                    EventConfirmCard(
+                        proposal: eventProposal,
+                        onSaveAsTask: saveEventAsTask,
+                        onCancel: closeEventCard,
+                        onAdded: { _ in eventAdded = true }
+                    )
+                    .id(eventCardKey)
                 } else if let actionPreview, !trimmed(inputText).isEmpty {
                     actionLine(actionPreview, icon: "arrow.uturn.right.circle", dim: false)
                         .padding(.leading, 32)
@@ -114,6 +130,18 @@ struct CaptureView: View {
                     habitLine(habitPreview)
                 } else if let parsed, !trimmed(inputText).isEmpty {
                     editableChips(parsed)
+                    if let eventOffer, composio.assistantEnabled {
+                        Button {
+                            eventProposal = eventOffer
+                            eventCardKey = UUID()
+                        } label: {
+                            Label(Copy.eventOffer, systemImage: "calendar.badge.plus")
+                                .font(.system(size: 11))
+                                .foregroundStyle(DesignTokens.Colors.accent)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.leading, 32)
+                    }
                 }
             }
             if mode == .saved, !batch.isEmpty {
@@ -729,6 +757,11 @@ struct CaptureView: View {
         case .typing:
             let heard = trimmed(inputText)
             guard !heard.isEmpty else { return }
+            if eventProposal != nil, composio.assistantEnabled {
+                // Events are only ever created by clicking Add on the card.
+                note = Copy.eventCardClickHint
+                return
+            }
             refineTask?.cancel()
             let parts = parser.segments(heard)
             if parts.count > 1 {
@@ -772,6 +805,21 @@ struct CaptureView: View {
         previewSchedules = []
         previewActions = []
         let text = parts.first ?? raw
+        eventOffer = nil
+        if composio.assistantEnabled, eventDismissedText != raw,
+           let body = EventProposalParser.explicitIntent(text),
+           let proposal = EventProposalParser.parse(body) {
+            if eventProposal != proposal {
+                eventProposal = proposal
+                eventCardKey = UUID()
+            }
+            actionPreview = nil
+            habitPreview = nil
+            parsed = nil
+            refineEvent(body, base: proposal, raw: raw)
+            return
+        }
+        eventProposal = nil
         actionPreview = CaptureCommand.parse(text).map { CaptureActions.preview($0, context: modelContext) }
         if actionPreview != nil {
             habitPreview = nil
@@ -786,6 +834,9 @@ struct CaptureView: View {
             return
         }
         let quick = parser.quickParse(text)
+        if composio.assistantEnabled, EventProposalParser.looksLikeEvent(text) {
+            eventOffer = EventProposalParser.parse(text)
+        }
         if !userEdited { parsed = quick } else if var current = parsed {
             current.title = quick.title
             parsed = current
@@ -798,6 +849,57 @@ struct CaptureView: View {
             guard !Task.isCancelled, !userEdited, raw == inputText, mode == .typing else { return }
             parsed = refined
         }
+    }
+
+    // MARK: - Calendar helper
+
+    /// The on-device model (when on and available) may improve the title, and
+    /// fill a time the rules could not find. It never invents a time that was
+    /// not said: a refined time is only used when the text mentions one.
+    private func refineEvent(_ body: String, base: EventProposal, raw: String) {
+        refineTask?.cancel()
+        guard parser.status.isAvailable else { return }
+        refineTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 650_000_000)
+            guard !Task.isCancelled else { return }
+            let rules = parser.quickParse(body)
+            let refined = await parser.refine(body, base: rules)
+            guard !Task.isCancelled, raw == inputText, mode == .typing, var current = eventProposal else { return }
+            if refined.source == .onDevice,
+               TextRules.acceptsModelTitle(refined.title, rulesTitle: rules.title, people: refined.people) {
+                current.title = refined.title
+            }
+            if !current.timeWasStated, TextRules.mentionsTime(body), let t = refined.scheduledTime {
+                current.start = t
+                current.timeWasStated = true
+            }
+            if current != eventProposal {
+                eventProposal = current
+                eventCardKey = UUID()
+            }
+        }
+    }
+
+    private func saveEventAsTask() {
+        let raw = inputText
+        let body = EventProposalParser.explicitIntent(raw) ?? raw
+        eventDismissedText = raw
+        eventProposal = nil
+        refineTask?.cancel()
+        saveAll([parser.quickParse(body)], parts: [body], heard: body, spoken: false, edited: false)
+    }
+
+    private func closeEventCard() {
+        if eventAdded {
+            eventAdded = false
+            eventProposal = nil
+            inputText = ""
+            onDismiss()
+            return
+        }
+        eventDismissedText = inputText
+        eventProposal = nil
+        scheduleParse(inputText)
     }
 
     private func edit(_ change: (inout ParsedTaskData) -> Void) {

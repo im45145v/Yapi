@@ -35,7 +35,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UsageTracker.shared.configure(container: container)
         try? RankingService().autoRestStaleTasks(in: ModelContext(container))
         NotificationService.shared.refresh()
-        MainActor.assumeIsolated { HabitReminderScheduler.shared.start() }
+        MainActor.assumeIsolated {
+            HabitReminderScheduler.shared.start()
+            // Optional daily backup to a folder he picked (off by default).
+            BackupService.autoExportIfDue(context: container.mainContext)
+            // Optional Composio Google Calendar (off by default): check the connection.
+            if ComposioCalendarService.shared.isEnabled { Task { await ComposioCalendarService.shared.refresh() } }
+        }
+        backupTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in
+            MainActor.assumeIsolated { BackupService.autoExportIfDue(context: ModelStore.shared.mainContext) }
+        }
         let names = [
             NSWindow.didBecomeMainNotification,
             NSWindow.didBecomeKeyNotification,
@@ -271,6 +280,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Renders one Settings section to a PNG in the app's temp folder.
+    private func debugRenderSection(_ name: String) {
+        let root: AnyView
+        let height: CGFloat
+        switch name {
+        case "backup":
+            root = AnyView(Form { BackupSettingsSection() }.formStyle(.grouped))
+            height = 300
+        default:
+            root = AnyView(Form { ComposioSettingsSection() }.formStyle(.grouped))
+            height = 420
+        }
+        let view = root
+            .environmentObject(AppState.shared)
+            .modelContainer(ModelStore.shared)
+            .frame(width: 560, height: height)
+        let hosting = NSHostingView(rootView: view)
+        hosting.frame = NSRect(x: 0, y: 0, width: 560, height: height)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = hosting
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            hosting.layoutSubtreeIfNeeded()
+            guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return }
+            hosting.cacheDisplay(in: hosting.bounds, to: rep)
+            let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("yapi-section-\(name.isEmpty ? "composio" : name).png")
+            if let data = rep.representation(using: .png, properties: [:]) {
+                try? data.write(to: url)
+                ylog("debug section render \(url.lastPathComponent) bytes=\(data.count)")
+            }
+            _ = window
+        }
+    }
+
+    /// Shows the event confirmation card for some text in a preview panel.
+    /// Nothing is sent: the Add button needs a real connection and a click.
+    private func debugShowEventCard(_ text: String) {
+        debugPreviewWindow?.close()
+        let body = EventProposalParser.explicitIntent(text) ?? text
+        guard let proposal = EventProposalParser.parse(body) else { return }
+        let root = EventConfirmCard(proposal: proposal, onSaveAsTask: {}, onCancel: {})
+            .padding(12)
+            .frame(width: CaptureView.width)
+            .background(.ultraThickMaterial)
+        let hosting = NSHostingView(rootView: root)
+        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: hosting.fittingSize), styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.title = "Yapi event card preview"
+        panel.contentView = hosting
+        panel.isReleasedWhenClosed = false
+        panel.center()
+        panel.orderFrontRegardless()
+        debugPreviewWindow = panel
+        ylog("debug event card title=\(proposal.title) minutes=\(proposal.durationMinutes) timeStated=\(proposal.timeWasStated)")
+    }
+
     private func debugPost(text: String) {
         for scalar in text.unicodeScalars {
             debugPostKey(characters: String(scalar), keyCode: 0)
@@ -413,6 +476,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Main window
 
+    private var backupTimer: Timer?
+
+    /// Opens Yapi's Settings window (only when he asked, e.g. "Connect in Settings").
+    func openSettings() {
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+    }
+
     func openMainWindow(section: MainSection? = nil) {
         mainWindowRequested = true
         if let section { AppState.shared.selectedSection = section }
@@ -472,6 +543,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 debugShowPreview(.settings)
             case "debug-render-settings":
                 debugRenderSettings()
+            case "debug-render-section":
+                let name = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "name" }?.value ?? ""
+                debugRenderSection(name)
+            case "debug-backup-check":
+                // Writes a backup of the real store to the app's temp folder,
+                // reads it back and logs the merge preview. Changes nothing.
+                MainActor.assumeIsolated {
+                    let context = ModelStore.shared.mainContext
+                    let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(YapiBackup.fileName())
+                    do {
+                        try BackupService.write(try BackupService.makeBackup(context: context), to: url)
+                        let p = try BackupService.preview(url: url, context: context)
+                        ylog("debug backup counts=\(p.backup.counts) plan=\(p.plan) file=\(url.lastPathComponent)")
+                    } catch {
+                        ylog("debug backup failed \(error)")
+                    }
+                }
+            case "debug-event-card":
+                let text = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "text" }?.value ?? ""
+                debugShowEventCard(text)
             case "debug-close-preview":
                 debugPreviewWindow?.close()
                 debugPreviewWindow = nil

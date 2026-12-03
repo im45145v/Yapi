@@ -260,5 +260,95 @@ check(mv5.time.map { mcal.component(.hour, from: $0) } == 18, "tonight 6 PM")
 // Commands still split from tasks in one stretch
 let cmix = TaskSplitter.split("I finished the Maggi and then call mom at 6")
 check(cmix.count == 2 && CaptureCommand.parse(cmix[0]) != nil && CaptureCommand.parse(cmix[1]) == nil, "command + task split: \(cmix)")
+
+// MARK: Calendar helper (EventProposalParser)
+let ecal = Calendar.current
+let enow = Date()
+let etomorrow = ecal.date(byAdding: .day, value: 1, to: ecal.startOfDay(for: enow))!
+check(EventProposalParser.explicitIntent("add to calendar: meeting with Prem tomorrow 4pm for 30 min") == "meeting with Prem tomorrow 4pm for 30 min", "intent: add to calendar prefix")
+check(EventProposalParser.explicitIntent("Add dentist friday 10am to my Google Calendar") == "dentist friday 10am", "intent: trailing to my google calendar")
+check(EventProposalParser.explicitIntent("calendar: standup 9:30am") == "standup 9:30am", "intent: calendar colon")
+check(EventProposalParser.explicitIntent("schedule call with Riya tomorrow 5pm") == "call with Riya tomorrow 5pm", "intent: schedule")
+check(EventProposalParser.explicitIntent("call mom at 6") == nil, "no intent: plain task")
+check(EventProposalParser.explicitIntent("buy a calendar for my desk") == nil, "no intent: calendar as a thing")
+check(EventProposalParser.explicitIntent("add to calendar") == nil, "no intent: nothing after the words")
+if let e1 = EventProposalParser.parse("meeting with Prem tomorrow 4pm for 30 min", now: enow) {
+    check(e1.title == "Meeting with Prem", "event title: \(e1.title)")
+    check(ecal.isDate(e1.start, inSameDayAs: etomorrow), "event day tomorrow")
+    check(ecal.component(.hour, from: e1.start) == 16 && ecal.component(.minute, from: e1.start) == 0, "event 4 PM")
+    check(e1.durationMinutes == 30 && e1.durationWasStated && e1.timeWasStated, "event 30 min stated")
+} else { check(false, "event parse 1") }
+if let e2 = EventProposalParser.parse("dentist tomorrow 10am to 11:30am", now: enow) {
+    check(e2.title == "Dentist", "range title: \(e2.title)")
+    check(ecal.component(.hour, from: e2.start) == 10 && e2.durationMinutes == 90, "range 10 to 11:30 is 90 min (\(e2.durationMinutes))")
+    check(ecal.isDate(e2.start, inSameDayAs: etomorrow), "range keeps tomorrow")
+} else { check(false, "event parse 2") }
+if let e3 = EventProposalParser.parse("review tomorrow 4-5:30pm", now: enow) {
+    check(ecal.component(.hour, from: e3.start) == 16 && e3.durationMinutes == 90, "4-5:30pm (\(ecal.component(.hour, from: e3.start)), \(e3.durationMinutes))")
+} else { check(false, "event parse 3") }
+if let e4 = EventProposalParser.parse("team sync tomorrow", now: enow) {
+    check(!e4.timeWasStated && !e4.durationWasStated, "no time, no length: both guessed")
+    check(ecal.component(.hour, from: e4.start) == 9 && e4.durationMinutes == 30, "guess 9 AM, 30 min")
+    check(e4.title == "Team sync", "title team sync: \(e4.title)")
+} else { check(false, "event parse 4") }
+if let e5 = EventProposalParser.parse("call with Riya tomorrow 6pm for 1 hour", now: enow) {
+    check(e5.durationMinutes == 60 && ecal.component(.hour, from: e5.start) == 18, "1 hour at 6 PM")
+    check(e5.title == "Call with Riya", "title keeps person, no invented people: \(e5.title)")
+} else { check(false, "event parse 5") }
+check(EventProposalParser.looksLikeEvent("meeting with Prem tomorrow 4pm"), "looks like event")
+check(!EventProposalParser.looksLikeEvent("buy milk at 5pm"), "task is not an event")
+check(!EventProposalParser.looksLikeEvent("meeting notes"), "no time, no offer")
+check(EventProposalParser.split(minutes: 90) == (1, 30) && EventProposalParser.split(minutes: 30) == (0, 30), "hours and minutes split")
+let ist = TimeZone(identifier: "Asia/Kolkata")!
+let fixed = ISO8601DateFormatter().date(from: "2026-12-04T10:30:00Z")!
+check(EventProposalParser.naiveISO(fixed, timeZone: ist) == "2026-12-04T16:00:00", "naive ISO in IST")
+check(EventProposalParser.rfc3339(fixed, timeZone: ist) == "2026-12-04T16:00:00+05:30", "RFC3339 with offset: \(EventProposalParser.rfc3339(fixed, timeZone: ist))")
+
+// MARK: Backup round trip (YapiBackup)
+var bk = YapiBackup()
+bk.appVersion = "2.0"
+bk.exportedAt = ISO8601DateFormatter().date(from: "2026-12-03T07:00:00Z")!
+let pid = UUID(), tid = UUID(), hid = UUID(), jid = UUID()
+bk.folders = [.init(id: UUID(), name: "Work", colorHex: "#5B7FA6", iconName: "briefcase", keywords: ["pr"], sortOrder: 1)]
+bk.people = [.init(id: pid, name: "Prem", extractedFrom: "find out why Prem", firstMentioned: bk.exportedAt)]
+bk.tasks = [.init(id: tid, title: "Find out why Prem is not responding", notes: "", rawInput: "find out why Prem", createdAt: bk.exportedAt,
+                  scheduledDate: nil, scheduledTime: nil, duration: 1800, durationWasStated: false, completed: false, remindMe: false,
+                  completedAt: nil, markedAsHard: false, returnCount: 0, inferredFolder: nil, parsedBy: "rules", userEditedFields: false,
+                  lastTouchedAt: bk.exportedAt, isResting: false, peopleIDs: [pid])]
+bk.habits = [.init(id: hid, title: "Eat almonds", rawInput: "every morning eat almonds", createdAt: bk.exportedAt, recurrenceJSON: "{\"kind\":\"daily\"}",
+                   cron: "", folderName: nil, remindersOn: false, isPaused: false, doneDays: ["2026-12-01", "2026-12-02"], skippedDays: [])]
+bk.journal = [.init(id: jid, timestamp: bk.exportedAt, text: "felt calm", audioFileName: nil, duration: 0, transcribedOnDevice: true)]
+bk.settings = YapiBackup.exportableSettings(from: [
+    "yapi.parser.onDeviceEnabled": NSNumber(value: true),
+    "yapi.speech.language": "en-IN",
+    "yapi.capture.count": NSNumber(value: 3),
+    "yapi.composio.enabled": NSNumber(value: true),
+    "yapi.composio.connectedAccountId": "ca_123",
+    "yapi.backup.folderBookmark": "bookmark",
+    "yapi.someApiKey": "sk-should-not-leak",
+    "AppleLanguages": ["en"]
+])
+check(bk.settings["yapi.parser.onDeviceEnabled"] == .bool(true), "bool setting kept as bool")
+check(bk.settings["yapi.capture.count"] == .int(3), "int setting kept as int")
+check(bk.settings["yapi.speech.language"] == .string("en-IN"), "string setting kept")
+check(bk.settings.count == 3, "only plain yapi.* non-secret settings (\(bk.settings.keys.sorted()))")
+if let data = try? bk.encoded(), let json = String(data: data, encoding: .utf8) {
+    check(!json.lowercased().contains("composio") && !json.contains("sk-should-not-leak") && !json.contains("bookmark"), "no secrets or per-Mac links in the file")
+    check(json.contains("\"schemaVersion\" : 1"), "schemaVersion written")
+    let back = try? YapiBackup.decode(data)
+    check(back == bk, "backup round trip is identical")
+    check(back?.counts == YapiBackup.Counts(tasks: 1, habits: 1, checkIns: 2, journal: 1, folders: 1, people: 1, focus: 0, captures: 0, settings: 3), "counts")
+    let newer = json.replacingOccurrences(of: "\"schemaVersion\" : 1", with: "\"schemaVersion\" : 99")
+    do { _ = try YapiBackup.decode(Data(newer.utf8)); check(false, "newer version rejected") }
+    catch { check((error as? YapiBackup.ReadError) == .newerVersion(99), "newer version rejected") }
+    let notOurs = json.replacingOccurrences(of: "\"app\" : \"Yapi\"", with: "\"app\" : \"Other\"")
+    do { _ = try YapiBackup.decode(Data(notOurs.utf8)); check(false, "foreign file rejected") }
+    catch { check((error as? YapiBackup.ReadError) == .notAYapiBackup, "foreign file rejected") }
+} else { check(false, "backup encodes") }
+let plan = bk.mergePlan(existingTaskIDs: [tid], existingHabitIDs: [], existingJournalIDs: [], existingFolderNames: ["work"])
+check(plan == YapiBackup.MergePlan(newTasks: 0, newHabits: 1, newJournal: 1, newFolders: 0, skipped: 1), "merge dedupes by id")
+check(YapiBackup.mergedDays(["2026-12-02", "2026-12-01"], ["2026-12-02", "2026-12-03"]) == ["2026-12-01", "2026-12-02", "2026-12-03"], "check-ins union")
+check(YapiBackup.fileName(for: bk.exportedAt) == "Yapi-Backup-2026-12-03.yapibackup", "file name")
+
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
