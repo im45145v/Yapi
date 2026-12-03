@@ -206,6 +206,71 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ylog("debug: deleted last capture (\(raws.count) items)")
     }
 
+    private enum DebugPreview { case menuBar, settings }
+    private var debugPreviewWindow: NSWindow?
+
+    /// Debug builds only: shows the menu bar popover's content (or Settings)
+    /// in an ordinary window, so it can be screenshotted without clicking the
+    /// status item. Closed with yapi://debug-close-preview.
+    private func debugShowPreview(_ kind: DebugPreview) {
+        debugPreviewWindow?.close()
+        let appState = AppState.shared
+        let companion = CompanionService.shared
+        let window: NSWindow
+        switch kind {
+        case .menuBar:
+            let root = MenuBarContentView()
+                .environmentObject(appState)
+                .environmentObject(companion)
+                .modelContainer(ModelStore.shared)
+            let hosting = NSHostingView(rootView: root)
+            let size = hosting.fittingSize
+            let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+            panel.title = "Yapi menu preview"
+            panel.contentView = hosting
+            window = panel
+        case .settings:
+            let root = SettingsView()
+                .environmentObject(appState)
+                .environmentObject(companion)
+                .modelContainer(ModelStore.shared)
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
+            w.title = "Yapi settings preview"
+            w.contentView = NSHostingView(rootView: root)
+            window = w
+        }
+        window.isReleasedWhenClosed = false
+        window.center()
+        window.orderFrontRegardless()
+        debugPreviewWindow = window
+        ylog("debug preview \(kind) size=\(window.frame.size)")
+    }
+
+    /// Renders just the Mac Calendar settings section (the part of Settings
+    /// that sits below the fold) to a PNG in the app's temp folder.
+    private func debugRenderSettings() {
+        let root = Form { MacCalendarSettingsSection() }
+            .formStyle(.grouped)
+            .environmentObject(AppState.shared)
+            .modelContainer(ModelStore.shared)
+            .frame(width: 560, height: 260)
+        let hosting = NSHostingView(rootView: root)
+        hosting.frame = NSRect(x: 0, y: 0, width: 560, height: 260)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = hosting
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            hosting.layoutSubtreeIfNeeded()
+            guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return }
+            hosting.cacheDisplay(in: hosting.bounds, to: rep)
+            let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("yapi-settings-calendar.png")
+            if let data = rep.representation(using: .png, properties: [:]) {
+                try? data.write(to: url)
+                ylog("debug settings render \(url.path) bytes=\(data.count)")
+            }
+            _ = window
+        }
+    }
+
     private func debugPost(text: String) {
         for scalar in text.unicodeScalars {
             debugPostKey(characters: String(scalar), keyCode: 0)
@@ -401,6 +466,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { debugDeleteLastCapture() }
             case "debug-undo":
                 NotificationCenter.default.post(name: .yapiCaptureDebugUndo, object: nil)
+            case "debug-menubar":
+                debugShowPreview(.menuBar)
+            case "debug-settings":
+                debugShowPreview(.settings)
+            case "debug-render-settings":
+                debugRenderSettings()
+            case "debug-close-preview":
+                debugPreviewWindow?.close()
+                debugPreviewWindow = nil
             case "debug-state":
                 ylog("debug-state panelVisible=\(capturePanel?.isVisible == true) key=\(capturePanel?.isKeyWindow == true) active=\(NSApp.isActive) frame=\(capturePanel?.frame ?? .zero) firstResponder=\(String(describing: capturePanel?.firstResponder.map { type(of: $0) }))")
             #endif

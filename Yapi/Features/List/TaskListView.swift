@@ -93,30 +93,33 @@ struct TaskListView: View {
     }
 
     private var controls: some View {
-        HStack(spacing: DesignTokens.Spacing.sm) {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
             Picker("", selection: $filter) {
                 ForEach(Filter.allCases) { f in Text(f.title).tag(f) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(maxWidth: 440)
+            .frame(maxWidth: 460)
 
-            Menu {
-                Button(Copy.listAllFolders) { folder = nil }
-                Divider()
-                ForEach(folders) { f in
-                    Button(f.name) { folder = f.name }
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                Menu {
+                    Button(Copy.listAllFolders) { folder = nil }
+                    Divider()
+                    ForEach(folders) { f in
+                        Button(f.name) { folder = f.name }
+                    }
+                } label: {
+                    Label(folder ?? Copy.listAllFolders, systemImage: "folder")
+                        .font(DesignTokens.Typography.callout)
                 }
-            } label: {
-                Label(folder ?? Copy.listAllFolders, systemImage: "folder")
-                    .font(DesignTokens.Typography.callout)
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
+                .menuStyle(.borderlessButton)
+                .fixedSize()
 
-            TextField(Copy.listSearch, text: $search)
-                .textFieldStyle(.roundedBorder)
-                .frame(minWidth: 100, maxWidth: 180)
+                TextField(Copy.listSearch, text: $search)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: 200)
+                Spacer(minLength: 0)
+            }
         }
     }
 
