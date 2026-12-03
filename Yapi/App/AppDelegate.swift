@@ -384,6 +384,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 openMainWindow(section: .patterns)
             case "calendar":
                 openMainWindow(section: .calendar)
+            case "list", "tasks":
+                openMainWindow(section: .list)
+            case "habits":
+                openMainWindow(section: .habits)
             #if DEBUG
             // Debug builds only: feed keys to the bar in-process, so typing and
             // Esc can be checked without Accessibility permission for a tool.

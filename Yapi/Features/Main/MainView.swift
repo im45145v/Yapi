@@ -51,7 +51,9 @@ struct MainView: View {
     private var detail: some View {
         switch appState.selectedSection {
         case .today: DayTimelineView()
+        case .list: TaskListView()
         case .calendar: CalendarView()
+        case .habits: HabitsView()
         case .focus: FocusView()
         case .journal: JournalView()
         case .patterns: InsightsView()

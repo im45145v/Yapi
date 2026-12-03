@@ -22,6 +22,8 @@ struct SettingsView: View {
     @State private var showingDeleteAlert = false
     @State private var exportURL: URL?
     @State private var message: String?
+    @AppStorage(MacCalendarService.enabledKey) private var macCalendarOn = false
+    @ObservedObject private var macCalendar = MacCalendarService.shared
 
     var body: some View {
         Form {
@@ -100,6 +102,36 @@ struct SettingsView: View {
                         .disabled(newHeard.trimmingCharacters(in: .whitespaces).isEmpty || newWritten.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
+
+            Section(Copy.settingsMacCalendar) {
+                Toggle(Copy.settingsMacCalendarToggle, isOn: $macCalendarOn)
+                    .onChange(of: macCalendarOn) { _, on in
+                        guard on else { return }
+                        Task { @MainActor in _ = await macCalendar.requestAccess() }
+                    }
+                Text(Copy.settingsMacCalendarNote)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                if macCalendarOn {
+                    if macCalendar.hasAccess {
+                        Text(Copy.settingsMacCalendarReady)
+                            .font(DesignTokens.Typography.caption)
+                            .foregroundStyle(DesignTokens.Colors.success)
+                    } else if macCalendar.status == .denied || macCalendar.status == .restricted {
+                        HStack {
+                            Text(Copy.settingsMacCalendarDenied)
+                                .font(DesignTokens.Typography.caption)
+                                .foregroundStyle(DesignTokens.Colors.textSecondary)
+                            Button(Copy.settingsOpenPrivacy) {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .onAppear { macCalendar.refresh() }
 
             Section(Copy.settingsParser) {
                 Toggle(Copy.settingsParserOnDevice, isOn: $onDeviceEnabled)

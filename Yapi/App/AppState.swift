@@ -2,13 +2,15 @@ import SwiftUI
 import Combine
 
 enum MainSection: String, CaseIterable, Identifiable, Hashable {
-    case today, calendar, focus, journal, patterns
+    case today, list, calendar, habits, focus, journal, patterns
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .today: return Copy.sectionToday
+        case .list: return Copy.sectionList
         case .calendar: return Copy.sectionCalendar
+        case .habits: return Copy.sectionHabits
         case .focus: return Copy.sectionFocus
         case .journal: return Copy.sectionJournal
         case .patterns: return Copy.sectionPatterns
@@ -18,7 +20,9 @@ enum MainSection: String, CaseIterable, Identifiable, Hashable {
     var icon: String {
         switch self {
         case .today: return "sun.horizon"
+        case .list: return "list.bullet"
         case .calendar: return "calendar"
+        case .habits: return "repeat"
         case .focus: return "timer"
         case .journal: return "waveform"
         case .patterns: return "chart.bar.xaxis"

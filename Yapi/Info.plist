@@ -39,6 +39,8 @@
 	</array>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Only if you turn it on in Settings: Yapi shows your calendar events (including Google Calendar added to this Mac) next to your tasks. Read only. Nothing leaves your Mac.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Yapi listens only while you are recording, for quick capture and voice journal notes. Audio stays on this Mac.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

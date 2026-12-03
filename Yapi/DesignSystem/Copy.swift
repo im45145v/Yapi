@@ -432,3 +432,54 @@ extension Copy {
     static let calendarNotDone = "Not done yet"
     static let calendarTomorrow = "Move to tomorrow"
 }
+
+extension Copy {
+    // MARK: - List
+    static let sectionList = "List"
+    static let sectionHabits = "Habits"
+    static let listTitle = "List"
+    static let listSubtitle = "Everything open, in one calm list."
+    static let listOpen = "Open"
+    static let listToday = "Today"
+    static let listUpcoming = "Upcoming"
+    static let listAnyTime = "Any time"
+    static let listDone = "Done"
+    static let listResting = "Resting"
+    static let listAllFolders = "All folders"
+    static let listSearch = "Search"
+    static let listEmpty = "Nothing here right now."
+    static let listEmptyHint = "That's allowed. ⌘⇧Space when something comes up."
+    static let listEarlier = "From earlier days"
+    static let listEarlierHint = "Still here whenever you want them. Nothing is late."
+    static let listReopen = "Not done yet"
+    static let listCount = "%d open"
+
+    // MARK: - Habits surface
+    static let habitsSubtitle = "Small things that repeat. Missing a day changes nothing."
+    static let habitsEmptyTitle = "No habits yet"
+    static let habitsAll = "All habits"
+    static let habitsPausedTitle = "Paused"
+    static let habitsTodayDone = "%d of %d done today"
+    static let habitsTodayNone = "Nothing repeats today."
+    static let habitsLast14 = "Last two weeks. Filled means checked off."
+
+    // MARK: - Menu bar doors
+    static let menuBarList = "List"
+    static let menuBarHabits = "Habits"
+    static let menuBarMore = "More"
+
+    // MARK: - Mac Calendar (optional, read only)
+    static let settingsMacCalendar = "Mac Calendar"
+    static let settingsMacCalendarToggle = "Show my Mac Calendar events in Today (read only)"
+    static let settingsMacCalendarNote = "Off by default. Read on this Mac through Apple's Calendar access. Yapi never changes, sends or uploads your events."
+    static let settingsMacCalendarDenied = "Calendar access is off for Yapi. You can allow it in System Settings, Privacy & Security, Calendars."
+    static let settingsMacCalendarReady = "Reading your calendars on this Mac."
+    static let settingsOpenPrivacy = "Open Privacy settings"
+    static let macCalendarSection = "From your Mac Calendar"
+    static let macCalendarAllDay = "All day"
+}
+
+extension Copy {
+    static let macCalendarUntitled = "Busy"
+    static let macCalendarRange = "%@ to %@, %@"
+}

@@ -18,6 +18,8 @@ struct DayTimelineView: View {
     private var doneTasks: [TaskItem]
 
     @Query(sort: \Habit.createdAt) private var habits: [Habit]
+    /// Optional, read-only, off by default (Settings).
+    @ObservedObject private var macCalendar = MacCalendarService.shared
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -100,7 +102,8 @@ struct DayTimelineView: View {
             guard let at = task.completedAt else { return false }
             return cal.isDate(at, inSameDayAs: day)
         }
-        let nothing = items.isEmpty && anyTime.isEmpty && anyTimeHabits.isEmpty && doneThatDay.isEmpty
+        let calendarEvents = macCalendar.events(on: day)
+        let nothing = items.isEmpty && anyTime.isEmpty && anyTimeHabits.isEmpty && doneThatDay.isEmpty && calendarEvents.isEmpty
 
         return ScrollView {
             VStack(alignment: .leading, spacing: DesignTokens.Spacing.lg) {
@@ -122,6 +125,10 @@ struct DayTimelineView: View {
                             }
                         }
                     }
+                }
+
+                if !calendarEvents.isEmpty {
+                    MacCalendarSection(events: calendarEvents, now: now, isToday: isToday)
                 }
 
                 // The river
@@ -483,5 +490,62 @@ private struct TaskContextMenu: ViewModifier {
 extension View {
     func taskContextMenu(_ task: TaskItem) -> some View {
         modifier(TaskContextMenu(task: task))
+    }
+}
+
+
+// MARK: - Mac Calendar (read only)
+
+/// His calendar events for the day (Google Calendar too, when it is added to
+/// this Mac). Read only: no check, no edit, no delete. Past ones fade.
+struct MacCalendarSection: View {
+    let events: [MacCalendarService.Event]
+    let now: Date
+    let isToday: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionHeader(title: Copy.macCalendarSection)
+            VStack(spacing: 2) {
+                ForEach(events) { event in
+                    let past = isToday && event.end <= now
+                    let current = isToday && event.start <= now && now < event.end
+                    HStack(spacing: 10) {
+                        Text(event.isAllDay ? Copy.macCalendarAllDay : Format.time(event.start))
+                            .font(DesignTokens.Typography.captionBold)
+                            .foregroundStyle(current ? DesignTokens.Colors.accent : DesignTokens.Colors.textSecondary)
+                            .frame(width: 58, alignment: .trailing)
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(event.color)
+                            .frame(width: 4, height: 22)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(event.title)
+                                .font(DesignTokens.Typography.callout)
+                                .lineLimit(1)
+                            if !event.isAllDay {
+                                Text(String(format: Copy.macCalendarRange, Format.time(event.start), Format.time(event.end), event.calendarName))
+                                    .font(DesignTokens.Typography.caption)
+                                    .foregroundStyle(DesignTokens.Colors.textTertiary)
+                                    .lineLimit(1)
+                            } else {
+                                Text(event.calendarName)
+                                    .font(DesignTokens.Typography.caption)
+                                    .foregroundStyle(DesignTokens.Colors.textTertiary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer()
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(current ? DesignTokens.Colors.accent.opacity(0.08) : Color.clear)
+                    )
+                    .opacity(past ? 0.6 : 1)
+                }
+            }
+            .glassCard(radius: DesignTokens.CornerRadius.md, padding: 6)
+        }
     }
 }

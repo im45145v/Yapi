@@ -144,13 +144,33 @@ struct MenuBarContentView: View {
                     appState.viewingDay = nil
                     open(.today)
                 }
+                SectionDoor(title: Copy.menuBarList, icon: "list.bullet") { open(.list) }
                 SectionDoor(title: Copy.sectionCalendar, icon: "calendar") { open(.calendar) }
-                SectionDoor(title: Copy.menuBarFocus, icon: "timer") {
-                    appState.startFocus(on: current ?? next)
-                    open(.focus)
+                SectionDoor(title: Copy.menuBarHabits, icon: "repeat") { open(.habits) }
+                Menu {
+                    Button(Copy.menuBarFocus) {
+                        appState.startFocus(on: current ?? next)
+                        open(.focus)
+                    }
+                    Button(Copy.menuBarJournal) { open(.journal) }
+                    Button(Copy.menuBarPatterns) { open(.patterns) }
+                } label: {
+                    VStack(spacing: 2) {
+                        Image(systemName: "ellipsis.circle")
+                            .font(.system(size: 12))
+                            .foregroundStyle(DesignTokens.Colors.accent)
+                        Text(Copy.menuBarMore)
+                            .font(.system(size: 10, design: .rounded))
+                            .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 5)
+                    .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 7))
                 }
-                SectionDoor(title: Copy.menuBarJournal, icon: "book") { open(.journal) }
-                SectionDoor(title: Copy.menuBarPatterns, icon: "chart.bar") { open(.patterns) }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .frame(maxWidth: .infinity)
+                .help(Copy.menuBarMore)
             }
 
             Divider()

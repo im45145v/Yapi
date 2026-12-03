@@ -413,3 +413,27 @@ Functions
   (tasks) or Done today (habits), and Open this day.
 - Habits: Skip today / Back on today in the habit context menu and the menu
   bar habit line; checking a resting habit clears the rest. The pet never decays.
+
+## List, Habits tracker, optional Mac Calendar (3 Dec 2026). NOT Mac-compiled yet
+Written with the Mac offline: only `swiftc -parse` on every file and LogicChecks
+(149 pass; nothing in this change is pure logic, so no new checks).
+
+- **List** (sidebar, menu bar door, `yapi://list`): open / today / upcoming /
+  any time / resting / done, a folder menu and a search. Older open tasks sit
+  under "From earlier days" (never "overdue"). Row: check, folder dot, title,
+  people, when, folder; right-click has the usual task menu.
+- **Habits** (sidebar, menu bar door, `yapi://habits`): today's habits to tick
+  (skip and resting as before), every habit with its schedule in words, a
+  two-week strip (filled = checked off, moon = resting, plain ring = on the
+  schedule, nothing otherwise; no streak, no red), paused habits apart, calm
+  empty state, New habit sheet. Voice capture of habits is unchanged.
+- **Menu bar**: doors are now Today, List, Calendar, Habits, More (Focus,
+  Journal, Patterns). Needs a look at 260 pt.
+- **Mac Calendar (optional)**: Settings toggle, default off. EventKit read only
+  (`requestFullAccessToEvents`), shown in Today as "From your Mac Calendar".
+  Google events appear only if Google is added in System Settings > Internet
+  Accounts. Nothing is stored, sent or edited. Entitlement
+  `personal-information.calendars` and `NSCalendarsFullAccessUsageDescription`
+  added. See `docs/INTEGRATIONS.md` (EventKit vs later Google OAuth vs Composio).
+- Needs a Mac compile and click-through: all of the above; the calendar
+  permission prompt; whether the sandbox entitlement is enough for EventKit.
