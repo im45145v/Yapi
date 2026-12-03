@@ -1,249 +1,314 @@
 import SwiftUI
 import SwiftData
-import AVFoundation
 
-// Feature 9: Voice journal (light build)
-// Record audio + timestamp + transcript if available
-// Dumb dump, no metrics
+/// Voice journal: a dumb, timestamped dump. Record, it transcribes on this Mac,
+/// play it back any time. No counts, no streaks, no analysis.
 struct JournalView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \JournalEntry.timestamp, order: .reverse) private var entries: [JournalEntry]
-    
-    @StateObject private var speechService = SpeechService()
+
+    @StateObject private var player = JournalAudioPlayer()
     @State private var showingRecorder = false
-    
+    @State private var typedNote = ""
+    @State private var search = ""
+    @State private var showCaptures = false
+
+    private var filtered: [JournalEntry] {
+        let q = search.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return entries }
+        return entries.filter { $0.text.localizedCaseInsensitiveContains(q) }
+    }
+
+    /// Entries grouped by day, newest first.
+    private var groups: [JournalDayGroup] {
+        let grouped = Dictionary(grouping: filtered) { Calendar.current.startOfDay(for: $0.timestamp) }
+        return grouped.keys.sorted(by: >).map { JournalDayGroup(day: $0, items: grouped[$0] ?? []) }
+    }
+
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: DesignTokens.Spacing.lg) {
-                    // Header
-                    HStack {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.lg) {
+                header
+                Picker("", selection: $showCaptures) {
+                    Text(Copy.journalTabNotes).tag(false)
+                    Text(Copy.journalTabCaptures).tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 240)
+                if showCaptures {
+                    CaptureHistoryView(search: search)
+                } else {
+                composer
+                if entries.isEmpty {
+                    CalmEmptyState(icon: "waveform", title: Copy.journalNoEntries, message: Copy.journalEmptyHint)
+                } else {
+                    ForEach(groups) { group in
                         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-                            Text(Copy.journalTitle)
-                                .font(DesignTokens.Typography.title1)
-                                .foregroundColor(DesignTokens.Colors.textPrimary)
-                            
-                            Text(Copy.journalDump)
-                                .font(DesignTokens.Typography.caption)
-                                .foregroundColor(DesignTokens.Colors.textSecondary)
-                        }
-                        
-                        Spacer()
-                        
-                        Button(action: { showingRecorder = true }) {
-                            HStack {
-                                Image(systemName: "mic.fill")
-                                Text(Copy.journalRecord)
-                            }
-                            .font(DesignTokens.Typography.bodyBold)
-                            .padding(.horizontal, DesignTokens.Spacing.md)
-                            .padding(.vertical, DesignTokens.Spacing.sm)
-                            .background(DesignTokens.Colors.accent)
-                            .foregroundColor(.white)
-                            .cornerRadius(DesignTokens.CornerRadius.md)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.horizontal, DesignTokens.Spacing.xl)
-                    
-                    // Entries
-                    if entries.isEmpty {
-                        VStack(spacing: DesignTokens.Spacing.md) {
-                            Image(systemName: "waveform")
-                                .font(.system(size: 48))
-                                .foregroundColor(DesignTokens.Colors.textTertiary)
-                            
-                            Text(Copy.journalNoEntries)
-                                .font(DesignTokens.Typography.body)
-                                .foregroundColor(DesignTokens.Colors.textSecondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, DesignTokens.Spacing.xxl)
-                    } else {
-                        LazyVStack(spacing: DesignTokens.Spacing.md) {
-                            ForEach(entries) { entry in
-                                JournalEntryRow(entry: entry)
+                            SectionHeader(title: Format.when(day: group.day, time: nil) ?? Format.day(group.day))
+                            ForEach(group.items) { entry in
+                                JournalEntryRow(entry: entry, player: player, onDelete: { delete(entry) })
                             }
                         }
-                        .padding(.horizontal, DesignTokens.Spacing.xl)
                     }
                 }
-                .padding(.vertical, DesignTokens.Spacing.xl)
+                }
             }
-            .sheet(isPresented: $showingRecorder) {
-                JournalRecorderView()
-            }
+            .padding(DesignTokens.Spacing.xl)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
+        .searchable(text: $search, placement: .toolbar, prompt: showCaptures ? Copy.capturesSearch : Copy.journalSearch)
+        .sheet(isPresented: $showingRecorder) {
+            JournalRecorderView()
+        }
+        .onDisappear { player.stop() }
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(Copy.journalTitle)
+                    .font(DesignTokens.Typography.hero)
+                Text(Copy.journalDump)
+                    .font(DesignTokens.Typography.callout)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+            }
+            Spacer()
+            Button {
+                player.stop()
+                showingRecorder = true
+            } label: {
+                Label(Copy.journalRecord, systemImage: "mic.fill")
+            }
+            .buttonStyle(SoftButtonStyle())
+        }
+    }
+
+    private var composer: some View {
+        HStack(spacing: DesignTokens.Spacing.sm) {
+            TextField(Copy.journalTypePlaceholder, text: $typedNote, axis: .vertical)
+                .textFieldStyle(.plain)
+                .lineLimit(1...5)
+                .onSubmit(saveTyped)
+            Button(Copy.journalSaveNote, action: saveTyped)
+                .buttonStyle(SoftButtonStyle())
+                .disabled(typedNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .glassCard(radius: DesignTokens.CornerRadius.md, padding: 12)
+    }
+
+    private func saveTyped() {
+        let text = typedNote.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        modelContext.insert(JournalEntry(text: text))
+        try? modelContext.save()
+        typedNote = ""
+    }
+
+    private func delete(_ entry: JournalEntry) {
+        if player.playingID == entry.id { player.stop() }
+        JournalStorage.deleteAudio(named: entry.audioFileName)
+        modelContext.delete(entry)
+        try? modelContext.save()
     }
 }
 
-// Journal entry row
+struct JournalDayGroup: Identifiable {
+    let day: Date
+    let items: [JournalEntry]
+    var id: Date { day }
+}
+
+// MARK: - Row with playback
+
 struct JournalEntryRow: View {
     let entry: JournalEntry
-    
+    @ObservedObject var player: JournalAudioPlayer
+    let onDelete: () -> Void
+
+    private var isThis: Bool { player.playingID == entry.id }
+
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-            Text(formatTimestamp(entry.timestamp))
-                .font(DesignTokens.Typography.caption)
-                .foregroundColor(DesignTokens.Colors.textSecondary)
-            
-            Text(entry.text)
-                .font(DesignTokens.Typography.body)
-                .foregroundColor(DesignTokens.Colors.textPrimary)
-            
-            if let audioURL = entry.audioFileURL {
-                HStack(spacing: DesignTokens.Spacing.sm) {
-                    Image(systemName: "waveform")
-                        .font(.system(size: 12))
-                    Text("\(Int(entry.duration))s audio")
+            HStack {
+                Text(Format.time(entry.timestamp))
+                    .font(DesignTokens.Typography.captionBold)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                if entry.audioFileName != nil && entry.transcribedOnDevice {
+                    Label(Copy.journalOnDevice, systemImage: "lock.fill")
                         .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
                 }
-                .foregroundColor(DesignTokens.Colors.accent)
+                Spacer()
+            }
+
+            if !entry.text.isEmpty {
+                Text(entry.text)
+                    .font(DesignTokens.Typography.body)
+                    .textSelection(.enabled)
+            }
+
+            if entry.audioFileName != nil {
+                playbackBar
             }
         }
-        .padding(DesignTokens.Spacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DesignTokens.Colors.surface)
-        .cornerRadius(DesignTokens.CornerRadius.md)
+        .glassCard(radius: DesignTokens.CornerRadius.md, padding: 14)
+        .contextMenu {
+            Button(Copy.journalCopyText) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(entry.text, forType: .string)
+            }
+            if let url = entry.audioURL {
+                Button(Copy.journalShowAudio) {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                }
+            }
+            Divider()
+            Button(Copy.journalDelete, action: onDelete)
+        }
     }
-    
-    private func formatTimestamp(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        return formatter.string(from: date)
+
+    private var playbackBar: some View {
+        HStack(spacing: DesignTokens.Spacing.sm) {
+            Button {
+                player.toggle(id: entry.id, url: entry.audioURL)
+            } label: {
+                Image(systemName: isThis && player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                    .font(.system(size: 26))
+                    .foregroundStyle(DesignTokens.Colors.accentGradient)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isThis && player.isPlaying ? Copy.journalPause : Copy.journalPlay)
+            .disabled(entry.audioURL == nil)
+
+            if isThis {
+                Button { player.skip(by: -10) } label: { Image(systemName: "gobackward.10") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                Slider(value: Binding(
+                    get: { player.progress },
+                    set: { player.seek(to: $0) }
+                ))
+                .controlSize(.small)
+                .tint(DesignTokens.Colors.accent)
+                Text("\(Format.clock(player.currentTime)) / \(Format.clock(player.duration))")
+                    .font(DesignTokens.Typography.caption.monospacedDigit())
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+            } else {
+                Capsule()
+                    .fill(Color.primary.opacity(0.08))
+                    .frame(height: 4)
+                Text(entry.audioURL == nil ? Copy.journalAudioMissing : Format.clock(entry.duration))
+                    .font(DesignTokens.Typography.caption.monospacedDigit())
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+            }
+        }
     }
 }
 
-// Journal recorder sheet
+// MARK: - Recorder
+
 struct JournalRecorderView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
-    
-    @StateObject private var speechService = SpeechService()
-    @State private var audioRecorder: AVAudioRecorder?
+
+    @StateObject private var speech = SpeechService()
     @State private var recordingURL: URL?
-    @State private var isRecording = false
-    @State private var recordingDuration: TimeInterval = 0
-    
-    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-    
+    @State private var startedAt: Date?
+    @State private var problem: String?
+
     var body: some View {
-        VStack(spacing: DesignTokens.Spacing.xl) {
-            Spacer()
-            
-            // Recording indicator
-            if isRecording {
-                VStack(spacing: DesignTokens.Spacing.md) {
-                    Circle()
-                        .fill(Color.red)
-                        .frame(width: 20, height: 20)
-                        .opacity(0.8)
-                    
-                    Text(Copy.journalRecording)
-                        .font(DesignTokens.Typography.title2)
-                        .foregroundColor(DesignTokens.Colors.textPrimary)
-                    
-                    Text(formatDuration(recordingDuration))
-                        .font(.system(size: 48, weight: .semibold, design: .rounded))
-                        .foregroundColor(DesignTokens.Colors.textPrimary)
-                    
-                    // Live transcription if available
-                    if !speechService.transcribedText.isEmpty {
-                        Text(speechService.transcribedText)
-                            .font(DesignTokens.Typography.body)
-                            .foregroundColor(DesignTokens.Colors.textSecondary)
-                            .padding(DesignTokens.Spacing.md)
-                            .background(DesignTokens.Colors.surface)
-                            .cornerRadius(DesignTokens.CornerRadius.md)
-                            .padding(.horizontal, DesignTokens.Spacing.xl)
-                    }
-                }
-            } else {
-                Text("Ready to record")
-                    .font(DesignTokens.Typography.title2)
-                    .foregroundColor(DesignTokens.Colors.textPrimary)
+        VStack(spacing: DesignTokens.Spacing.lg) {
+            Text(speech.isRecording ? Copy.journalRecording : Copy.journalReady)
+                .font(DesignTokens.Typography.title2)
+
+            ZStack {
+                Circle()
+                    .fill(DesignTokens.Colors.recording.opacity(speech.isRecording ? 0.15 : 0.06))
+                    .frame(width: 140, height: 140)
+                    .scaleEffect(1 + CGFloat(speech.level) * 0.3)
+                    .animation(DesignTokens.Animation.easeOut(0.15), value: speech.level)
+                Image(systemName: speech.isRecording ? "waveform" : "mic.fill")
+                    .font(.system(size: 40, weight: .light))
+                    .foregroundStyle(DesignTokens.Colors.recording)
             }
-            
-            Spacer()
-            
-            // Record/Stop button
-            Button(action: toggleRecording) {
-                Text(isRecording ? Copy.journalStop : Copy.journalRecord)
-                    .font(DesignTokens.Typography.bodyBold)
-                    .frame(maxWidth: .infinity)
-                    .padding(DesignTokens.Spacing.md)
-                    .background(isRecording ? DesignTokens.Colors.warning : DesignTokens.Colors.accent)
-                    .foregroundColor(.white)
-                    .cornerRadius(DesignTokens.CornerRadius.md)
+
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text(Format.clock(startedAt.map { context.date.timeIntervalSince($0) } ?? 0))
+                    .font(DesignTokens.Typography.timer)
+                    .foregroundStyle(speech.isRecording ? DesignTokens.Colors.textPrimary : DesignTokens.Colors.textTertiary)
             }
-            .buttonStyle(.plain)
-            .padding(.horizontal, DesignTokens.Spacing.xl)
-        }
-        .padding(.vertical, DesignTokens.Spacing.xl)
-        .frame(width: 400, height: 400)
-        .onReceive(timer) { _ in
-            if isRecording {
-                recordingDuration += 1
+
+            ScrollView {
+                Text(speech.transcribedText.isEmpty ? (speech.isAvailable ? Copy.journalListening : Copy.journalNoTranscript) : speech.transcribedText)
+                    .font(DesignTokens.Typography.body)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(height: 90)
+            .glassCard(radius: DesignTokens.CornerRadius.md, padding: 12)
+
+            if let problem {
+                Text(problem)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.warm)
+            }
+
+            HStack(spacing: DesignTokens.Spacing.md) {
+                Button(Copy.journalCancel) { cancel() }
+                    .buttonStyle(SoftButtonStyle(tint: DesignTokens.Colors.textSecondary))
+                Button(speech.isRecording ? Copy.journalStop : Copy.journalRecord) { toggle() }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .keyboardShortcut(.defaultAction)
             }
         }
+        .padding(DesignTokens.Spacing.xl)
+        .frame(width: 440)
+        .task { await begin() }
     }
-    
-    private func toggleRecording() {
-        if isRecording {
-            stopRecording()
-        } else {
-            startRecording()
-        }
+
+    private func begin() async {
+        await speech.requestAccess()
+        start()
     }
-    
-    private func startRecording() {
-        // Setup audio recording
-        let fileName = "journal-\(Date().timeIntervalSince1970).m4a"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
-        recordingURL = url
-        
-        let settings: [String: Any] = [
-            AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
-            AVSampleRateKey: 44100,
-            AVNumberOfChannelsKey: 1,
-            AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue
-        ]
-        
+
+    private func toggle() {
+        if speech.isRecording { finish() } else { start() }
+    }
+
+    private func start() {
+        let url = JournalStorage.newRecordingURL()
         do {
-            audioRecorder = try AVAudioRecorder(url: url, settings: settings)
-            audioRecorder?.record()
-            isRecording = true
-            recordingDuration = 0
-            
-            // Start speech recognition if available
-            try? speechService.startRecording()
+            try speech.startRecording(writingTo: url)
+            recordingURL = url
+            startedAt = Date()
+            problem = nil
         } catch {
-            print("Recording failed: \(error)")
+            problem = Copy.journalMicProblem
         }
     }
-    
-    private func stopRecording() {
-        audioRecorder?.stop()
-        speechService.stopRecording()
-        isRecording = false
-        
-        // Save entry
-        let entry = JournalEntry(
-            text: speechService.transcribedText.isEmpty ? "(Audio only)" : speechService.transcribedText,
-            audioFileURL: recordingURL?.path,
-            duration: recordingDuration
-        )
-        
-        modelContext.insert(entry)
-        try? modelContext.save()
-        
-        dismiss()
+
+    private func finish() {
+        let length = speech.stopRecording()
+        // Give the recognizer a moment to deliver its final words.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            let text = speech.transcribedText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let entry = JournalEntry(
+                text: text,
+                audioFileName: recordingURL?.lastPathComponent,
+                duration: length,
+                transcribedOnDevice: speech.isOnDevice && !text.isEmpty
+            )
+            modelContext.insert(entry)
+            try? modelContext.save()
+            dismiss()
+        }
     }
-    
-    private func formatDuration(_ seconds: TimeInterval) -> String {
-        let minutes = Int(seconds / 60)
-        let secs = Int(seconds.truncatingRemainder(dividingBy: 60))
-        return String(format: "%d:%02d", minutes, secs)
+
+    private func cancel() {
+        speech.cancel()
+        if let recordingURL { try? FileManager.default.removeItem(at: recordingURL) }
+        dismiss()
     }
 }

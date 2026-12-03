@@ -1,0 +1,512 @@
+# Yapi v2 notes
+
+Branch `yapi-v2`. Written on a Linux box without Xcode, so **nothing here has
+been compiled against the macOS SDK yet**. Pure-Foundation logic was compiled
+and run with Swift 6.1.2 on Linux (`LogicChecks/run.sh`, all checks pass).
+Every Swift file passes `swiftc -parse` (syntax only).
+
+## Fixed: things that would not have compiled or worked in v1
+
+| v1 problem | v2 fix |
+|---|---|
+| SwiftData model named `Task` shadowed Swift Concurrency `Task`, so every `Task { … }` was a compile error | Model renamed to `TaskItem` |
+| `AVAudioSession` used in `SpeechService` (iOS-only API) | Removed; macOS uses `AVAudioEngine` directly |
+| `hourPattern.maxElement(by:)` (no such method) | Insights rewritten (`UsageInsightsEngine`) |
+| `project.pbxproj` reused object id `1A000001` for both a build file and the app product, shared one config list between project and target, never referenced the asset catalog | Rewritten as an Xcode 16 synchronized-folder project (objectVersion 77); Info.plist/entitlements/docs excluded from resources |
+| Hotkey callback read `AppDelegate` with `assumingMemoryBound(...).pointee` (undefined behaviour) | `Unmanaged.fromOpaque(...).takeUnretainedValue()`, hotkey ref kept and unregistered |
+| Capture panel had no `modelContainer`, so saved tasks went nowhere | One shared `ModelStore.shared` container for every scene and the AppKit panel |
+| Default folders were never seeded; static `@Model` instances were reused | `seedDefaultFolders` on first launch, `Folder.makeDefaults()` makes fresh objects |
+| Journal/Focus/Insights views were never reachable | New `MainView` sidebar: Today, Focus, Journal, Patterns |
+| Return card vanished instantly (`markAppOpened` recomputed the gap on appear) | Gap measured once at launch |
+| Journal audio saved to the temp folder (wiped), recorded with two mic clients at once | One `AVAudioEngine` tap feeds speech **and** writes the `.m4a` into Application Support |
+| `.defaultCritical` sound / `.timeSensitive` notifications need special entitlements | `.default` / `.active` |
+| `NSApp.sendAction(showSettingsWindow:)` doesn't work on macOS 14 | `SettingsLink` |
+| Red used for Relationships folder and the recording dot | Soft rose and calm violet; no red anywhere |
+| Our `TimelineView` struct would have shadowed SwiftUI's `TimelineView` | Renamed to `DayTimelineView` |
+| Many-to-many people relationship had no inverse | Inverses on `Person.tasks` and `TaskItem.focusSessions` |
+
+## Now actually implemented
+
+1. **On-device parser (Apple Foundation Models)** – `OnDeviceLLMParser.swift`
+   - Real code, no longer commented out: `SystemLanguageModel.default.availability`,
+     `LanguageModelSession(instructions:)`, `respond(to:generating:options:)` with a
+     `@Generable YapiTaskDraft` (title, folder enum, people, estimatedMinutes,
+     dayOffset, hour, minute) and `@Guide` ranges. Prewarm, 8 s timeout,
+     `GenerationError` handled.
+   - Guarded by `#if canImport(FoundationModels)` + `@available(macOS 26.0, *)`.
+   - `ParseMerger` (tested on Linux): rules win for explicit dates and stated
+     durations; model wins for title/folder/estimate; people the model names must
+     appear in the text; the model can't add a time unless the user used time words.
+   - Live chips are rule-based; the model refines after a 650 ms pause; if Save
+     happens first, the saved task is refined in the background unless the user
+     edited a chip.
+   - **Not verified:** the exact Foundation Models API surface against the real
+     SDK (written from Apple's docs), model output quality, latency.
+2. **Rule parser upgrades** – stated durations ("for 2 hours", not "in 2 hours"),
+   10 % / 5 min buffer, sensible default durations, title cleanup ("remind me
+   to…", date words removed), whole-word folder keywords, part-of-day times,
+   "5pm" typed after 6 pm means tomorrow, extra name heuristics.
+3. **Journal playback** – play/pause, scrub, back 10 s, time readout, missing-file
+   state, search, typed notes, copy text, show in Finder, delete (removes audio).
+4. **Patterns (usage insights)** – opt-in, local, 30-day auto-prune, pause for an
+   hour, exclude an app (and forget its data), delete all, idle detection (5 min,
+   no permission), sleep/wake handling. Shows: calm observations (rhythm,
+   longest unbroken stretch, steadiest/busiest switching hour, focus time,
+   comebacks, top app share), hour-of-day chart, where time went. Focus/comeback
+   stats show even with tracking off.
+5. **UI polish** – glass cards, gradient accent, soft buttons, Spotlight-style
+   capture panel with editable chip menus (folder, when, duration, people), menu
+   bar label with current/next, menu bar window with time-left bar, Now line with
+   the time, duration-proportional blocks, Any time / Coming up / Whenever / Done
+   today sections, context menu (focus, hard, move to tomorrow, rest, delete),
+   reminders scheduled for timed tasks. All copy moved to `Copy.swift`.
+
+## Still light or stubbed (honest list)
+
+- **Wake word ("Yapi, do this")**: not built.
+- **Remote API parser**: placeholder only, no UI, not called. Intentional.
+- **Remote body doubling with friends**: not built, intentional.
+- **Pet**: emoji moods only (no art/animation set). Never decays.
+- **App icon**: empty icon set (Xcode will warn, not fail).
+- **Hotkey**: fixed ⌘⇧Space, not user-configurable.
+- **Folders**: the five defaults; no UI to add/rename folders. The model's folder
+  choice is a fixed enum.
+- **Learning real durations** from history: not built.
+- **No unit test target** in Xcode; only `LogicChecks/`.
+
+## Things most likely to need a fix on first build
+
+- Foundation Models signatures (`GenerationOptions(temperature:)`, `@Guide(description:_:)`
+  with `.range`, `@Generable` enum) if the shipping SDK differs from the docs.
+- `MenuBarExtra` label view using `@Query` (should work; if the label stays
+  static, fall back to a plain icon).
+- SwiftData relationship macros with inverses (`\Person.tasks`, `\FocusSession.task`).
+- Swift 6 language mode is **not** enabled (`SWIFT_VERSION = 5.0`); concurrency
+  warnings are expected, not errors.
+
+## Runtime check, 1 Dec 2026 (MacBook Air, macOS 27.0.1, Xcode 27.2)
+
+The Debug build launched, created a status item scene, registered Foundation
+Models availability, and seeded the five folders. First-run issues found:
+
+- `openMainWindow()` only ordered front a window that already existed, so
+  reopen did nothing. It now posts `yapi.openMain`, and `MenuBarLabel` (always
+  in the hierarchy) calls `openWindow(id: "main")`.
+- Menu bar label is icon-only (`circle.hexagongrid`). The Label + `@Query`
+  version was not visible in the menu bar.
+- `yapi://capture` and `yapi://open` URL scheme, so capture and the main
+  window can be opened without Accessibility.
+- `RegisterEventHotKey` status is logged. Automatic termination is disabled
+  while the app runs.
+- Local Debug builds must keep ad-hoc signing **with** the entitlements
+  (`CODE_SIGN_IDENTITY=-`). `CODE_SIGNING_ALLOWED=NO` dropped the sandbox;
+  the store then landed in `~/Library/Application Support/default.store`.
+  With entitlements it is in the app container.
+
+## Compact + hands-free pass (1 Dec 2026, late)
+
+Ashish: "its occupying too much space … i would like compact … also want it to
+make hands free if possible". Written on the Linux box, **not yet built or run
+on the Mac**. Every Swift file passes `swiftc -parse`; `LogicChecks/run.sh`
+passes (now includes his two runtime examples).
+
+### Compact
+- Capture is now a borderless bar, **420 pt wide, ~48 pt tall** (one line).
+  It grows by ~22 pt only when there is a chip row (typing) or a confirmation
+  row (after saving), plus one caption line if voice is off. Was a 560 × 260
+  card. The panel follows the SwiftUI size (preference key → `fit(contentSize:)`)
+  and keeps its top edge still.
+- The main window never opens by itself: `applicationShouldHandleReopen`
+  returns `false`; `yapi://capture|listen|type` only show the bar; unknown
+  `yapi://` hosts do nothing; a main window SwiftUI creates/restores at launch
+  is closed unless something explicitly asked for it. It opens only from the
+  menu bar window's Today/Focus/Journal/Patterns buttons or `yapi://open`
+  (`today`, `focus`, `journal`, `patterns`).
+- Menu bar stays icon-only. Its window is now ~260 pt wide: date + pet, Now/Next
+  as one line each (thin progress bar for Now), "Speak a task" / "Type a task",
+  a row of four small section buttons, gear + power icons.
+
+### Hands-free
+- ⌘⇧Space opens the bar already listening (on-device `SFSpeechRecognizer`,
+  `requiresOnDeviceRecognition = true`; if this Mac can't do on-device
+  recognition, voice is treated as off, never server dictation).
+- Stops on its own ~1.4 s after the last new word (30 s cap). If nothing is
+  heard for 7 s it switches to typing with one calm line.
+- Then: rule parse at once, on-device model capped at 3.5 s, save. No click.
+- Confirmation row: ✓ title, folder, time only if one was said, length only if
+  one was said, up to two people. Small icon buttons: Say again (re-listens,
+  replaces the task), Edit (typed field prefilled, replaces), Undo (deletes).
+  Fades after 4 s; stays while the pointer is over it.
+- Esc, or ⌘⇧Space again, cancels at any point before saving (closing the panel
+  drops its view, which stops the mic). After saving, Esc just closes.
+- Typing any key while listening hands over to the typed field. Clicking the
+  waveform does the same; the mic icon in typing mode starts listening.
+- Speech/mic not allowed → typed bar with "Voice is off in System Settings, so
+  type it here." First use shows the macOS prompts.
+- Settings → General → "Hotkey starts listening" (on by default) to go back to
+  typed-first. No wake word: hotkey-to-listen is the hands-free path.
+- Saving a task never sends a message or email.
+
+### Parser
+- No person from a leading verb: names are stripped of Email/Ask/Call/Text/
+  Message/… (`TextRules.cleanName`), and NLTagger's "Email Ashish Mala" becomes
+  "Ashish Mala". The verb heuristic now matches "Email Ashish" as well as
+  "email Ashish".
+- Names take the spelling in the input (`spellingInInput`, whole words only).
+  A model "Ashish Mala" is dropped when the input says "Ashish Malla".
+  "Ashish" inside "Ashish Malla" folds into one person.
+- No invented duration: the model no longer has an `estimatedMinutes` field.
+  A length is kept only when said ("for 20 min"); otherwise the task keeps a
+  quiet 30 min for layout, `TaskItem.durationWasStated = false`, and no UI
+  shows that length (capture chips, confirmation, timeline).
+- Title keeps the ask: the model title is accepted only if it starts with the
+  same word as the rules title, keeps every name, and ≥75% of its words are
+  the user's. "Respond to email" and "Find out why Prem…" are rejected; the
+  saved titles become "Email Ashish Malla saying that he is a good boy" and
+  "Ask why Prem is not responding to me".
+- Rules still win on explicit dates and stated durations; the model still
+  can't add a time without time words.
+- Today: "Any time today" now also holds undated tasks captured today (newest
+  first), so a fresh untimed capture is never invisible. Older undated tasks
+  stay under "Whenever".
+
+### Not verified at runtime
+- Panel resize via the size preference, top edge staying put, borderless panel
+  taking key focus for typing (`canBecomeKey` is overridden).
+- Silence timing feel (1.4 s) and whether the final recognizer words arrive
+  within the 350 ms grace after stopping.
+- `dismiss()` closing the MenuBarExtra window before the bar appears.
+- Closing a launch-restored main window (0.2 s / 0.8 s checks).
+- New SwiftData attribute `durationWasStated` (has a default, so lightweight
+  migration is expected).
+
+## Multi-task, spelled your way, UX pass (2 Dec 2026, ~00:10 IST)
+
+Ashish: "think from ux designer … add more features … sometimes i might tell
+multiple tasks or things in same stretch". Then (after looking at another
+dictation app): spelling list, local capture counts, searchable history,
+languages. Built and run on his Mac (Debug, ad-hoc signed, sandboxed).
+
+### Several tasks in one stretch (`TaskSplitter`)
+- Splits only at clear boundaries: new lines, numbered/bulleted lists (must
+  count 1, 2, 3), "and then" / "after that" / "and also", ", also|then|next|
+  plus|and" + an action verb, a bare "also" between two actions, a new
+  sentence that starts with its own action. Hindi "और फिर" / "उसके बाद" and
+  Telugu "ఆ తర్వాత" are explicit markers too.
+- Never splits a plain "and" inside one ask. Any part under two words joins
+  its neighbour; if that leaves one part, it is one task. Unsure = one task.
+- Each part is parsed on its own (folder, time, people), with all the
+  grounded rules (no names from verbs, input spelling, no invented duration).
+- Typing: the bar shows "3 tasks" and a short preview list as you type.
+  Listening: the "N tasks" badge appears live. Hands-free still saves with
+  no click (model budget 3.5 s for all parts together; the rest keep rules).
+- Confirmation: "Saved 3. Type to add more, or esc" with one line per task
+  (folder dot, title, time only if said, folder name). Hover a line: fix
+  spelling (if it has a person), edit, remove. Undo all and Say more at the
+  right. Fades after 4 s, stays while the pointer is over it.
+- Keep going: typing on the confirmation starts the next line in the same
+  stretch; the list grows. Return on an empty confirmation closes it.
+
+### Spelled your way (`SpellingCorrections`)
+- Local list of "heard as → spell it" pairs (UserDefaults, this Mac only).
+  Applied to the capture text before parsing, whole words only, longer
+  phrases first. Words not in the list are never touched.
+- Add from Settings → Spelled your way, or from the confirmation (hover a
+  task with a person → "Aa" → type the right spelling). Word-by-word when the
+  word count matches, so "Mala → Malla" helps every "Mala" after.
+- The list (plus known people) is passed to the recognizer as
+  `contextualStrings`, so on-device speech leans toward those spellings.
+- Not seeded: Yapi does not know anyone's name until it is added.
+
+### Capture history and counts (`CaptureRecord`)
+- Every capture stretch is kept: what was heard, the corrected text, spoken
+  or typed, language, and how many tasks came out. New SwiftData model.
+- Journal → Captures: searchable list by day (heard and corrected text).
+- Patterns → "How you capture": captures, tasks, spoken, typed, days with
+  captures, and a 12-week grid. Shown only when Patterns is turned on, uses
+  only CaptureRecords (counting from the first one), never other apps.
+- Menu bar shows a quiet "N captured today" when there are some.
+- Export includes captures and the spelling list; Delete all clears both.
+
+### Languages
+- Settings → Voice → Capture language: lists only locales this Mac can
+  transcribe on-device (`supportsOnDeviceRecognition`). Never a server.
+  On Ashish's Mac today that is 5 English locales (en-IN, en-US, en-ID,
+  en-PH, en-SA). Hindi is supported by Apple but not downloaded there;
+  Telugu is not offered by SFSpeechRecognizer at all. No auto-detect: the
+  on-device API doesn't offer it, so it is a setting.
+- Non-Latin text is never sent to the on-device model (so it can't invent an
+  English title); his words are kept, split on explicit markers/lists.
+
+### UX pass
+- Esc and typing: the bar now activates Yapi (`NSApp.activate()`), becomes
+  key, and a local key monitor routes Esc to the bar (closes the spelling row
+  first, else closes and cancels anything unsaved). Verified in-process.
+- SwiftUI was creating the main Window for every `yapi://` link (then our
+  sweep closed it). `.handlesExternalEvents(matching:)` on the Window stops
+  that; no "closing unrequested window" lines appear any more.
+- `yapi://type?text=…` opens the bar prefilled (Shortcuts-friendly).
+- Menu bar Now/Next: hover a line for Done and Later (15 min, an hour, this
+  evening, tomorrow) without opening Today. "Nice. One less thing." for 2.5 s.
+  With nothing timed, it offers the newest any-time task for today.
+- When-chip in the bar offers "In an hour" / "This evening" / "Tomorrow
+  morning" right where he is. Today's context menu gains "Later this evening".
+  Hovering a task in Today or the menu bar shows "You said: …".
+- Voice-off note has an "Open Settings" link to Privacy → Speech Recognition.
+- Relationship words (mom, dad, sister…) are folders, never people.
+
+### Runtime evidence (MacBook Air, macOS 27.0.1, build 13)
+- Launch: 0 Yapi windows. `yapi://type`: one 420 × 48 window, layer 3.
+- Typing (in-process key events): bar grows to 72 (one task + chips) with
+  the top edge fixed at the same place.
+- Three-task line: preview and confirmation both 420 × 114.
+- Esc closes the bar (window count 0). Undo all removes the tasks and the
+  capture record (store back to his 4 tasks).
+- Synthetic CGEvents from the shell can't reach any app here
+  (`CGPreflightPostEventAccess() == false`), which is why earlier posted
+  Esc/hotkey tests "failed". Debug builds have `yapi://debug-type?text=`,
+  `debug-return`, `debug-esc`, `debug-undo`, `debug-state`,
+  `debug-delete-last-capture` to test in-process. Release builds don't.
+
+### Not verified at runtime
+- Microphone / hands-free listening, the live "N tasks" badge, contextual
+  strings, any non-English capture (no on-device Hindi on this Mac).
+- Hover actions (fix spelling, edit, remove) and the spelling row: needs a
+  pointer. Logic is covered by LogicChecks; the UI path is untested.
+- Menu bar window, Settings, Journal → Captures, Patterns card: compiled, not
+  opened (opening needs a click; the main window never opens by itself).
+- Real ⌘⇧Space / Esc from the keyboard (only in-process events were used).
+
+## Easy to leave, timeline, calendar, habits, cron (2 Dec 2026, ~01:00 IST)
+
+**Written while the Mac was offline. Not compiled against the macOS SDK and
+not clicked through.** Every Swift file passes `swiftc -parse`; the pure logic
+(`CronSchedule`, `Recurrence`, `HabitParser`, `CaptureDraft`) compiles and runs
+in `LogicChecks` (121 checks, all pass).
+
+### Easy to leave
+- Esc, a click anywhere else, or ⌘⇧Space again closes the bar at once. No
+  question, no "save?" prompt. Things already saved stay saved.
+- Click-away: `AppDelegate` watches `didResignKey` on the capture panel and
+  closes it after a 0.25 s grace period. Not while a system permission prompt
+  is up (`CaptureBarState.holdOpen` during `ensureAccess()`).
+- Unsaved words (typed, or heard but not yet saved) are parked
+  (`CaptureDraft`, UserDefaults, local) for 15 minutes. Next time the bar
+  opens it shows one line, `Pick up "…"?` with **Bring back** and **x**. It
+  never fills the text in by itself, and after 15 minutes the words are
+  quietly forgotten. Chosen over "always restore" (surprising: an old thought
+  in a fresh bar) and over "drop it" (an accidental click would lose a
+  thought). While editing an already-saved item nothing is parked, so
+  bringing it back can't make a duplicate.
+
+### Habits and repeats
+- New `Habit` model (every field has a default, so the store migrates
+  lightly). One row per habit; a `Recurrence` (JSON) decides each day whether
+  it happens. No pre-made tasks. Check-ins are a list of day keys. Missed days
+  are not stored and nothing shows them. The pet only smiles on a check-in.
+- Capture: each part of a stretch goes through `HabitParser` first. "every
+  morning", "daily", "every day", "weekdays", "weekends", "every Monday",
+  "on Mondays and Thursdays", "every other day", "every 3 days", and a leading
+  five-field cron ("0 8 * * * eat almonds") make a habit. "on Monday" or
+  "tonight" alone stay one-off tasks.
+- Time only if said: "at 8", "7pm", "7:30". A bare "at 1" to "at 6" reads as
+  PM. "every morning" / "after lunch" stay words and only place it on the day;
+  no reminder clock is invented.
+- The bar previews a habit with a green repeat chip ("Weekdays, after lunch")
+  and lists it in the confirmation with the same mark. Undo / drop / edit work
+  for habits too. Multi-task still works: "eat almonds every morning and then
+  email Ashish Malla" saves one habit and one task.
+- Editor sheet (Calendar → New habit, or click a habit / Edit in its context
+  menu): name, Every day / Weekdays / Chosen days / Every few days / Cron,
+  an optional time, and an optional gentle reminder (needs a time).
+
+### Cron and reminders (local only)
+- `CronSchedule`: minute hour day-of-month month day-of-week, with `*`, lists,
+  ranges, steps and day/month names; Sunday is 0 or 7; day-of-month and
+  day-of-week combine with OR like real cron. Has `next(after:)` and plain-word
+  descriptions. Every habit also stores its cron form in `Habit.cron` when one
+  exists ("0 8 * * *", "0 19 * * 1").
+- `HabitReminderScheduler` is Yapi's own scheduler: while Yapi runs it queues
+  each reminder habit's next 6 times as one-shot `UNCalendarNotificationTrigger`s
+  (40 max across habits, macOS allows 64 per app), skips a day already checked,
+  and refreshes on launch, every 30 min, at midnight, and on any habit change.
+  Passive interruption level, no sound.
+- No launchd, no cron daemon, no sudo, no network. Notifications already
+  queued still arrive if Yapi is quit (macOS delivers them), which covers
+  about a week; after that they resume when Yapi runs again. A user
+  LaunchAgent could later read `Habit.cron`; none is installed.
+
+### Timeline
+- Today can show any day (`AppState.viewingDay`), with ‹ › to step days and
+  "Back to today". Now line only on today.
+- Habits are separate from tasks: any-time habits sit in a "Today's habits"
+  row of green dashed pebbles; habits with a time join the river as a dashed
+  green row with a repeat mark. Check circle, no strike-through.
+- Overlaps: a timed task that starts before the one above ends is nudged in
+  18 pt and says "Same time as the one above".
+- "Done that day" for other days; "Any time today" unchanged.
+
+### Calendar (new sidebar section, menu bar door, `yapi://calendar`)
+- Month: Monday-first grid, folder-coloured dots per day (open filled, done as
+  rings), "+n" when busy, a small repeat mark with "checked/total" habits for
+  past days and today (just the count for future days). Today ringed in accent.
+- Week: light time grid (7 AM to 11 PM, stretches if needed), any-time items
+  and habits above each column, blocks by folder colour, habits dashed green,
+  overlapping blocks nudged right, a Now line in today's column.
+- Clicking a day (or a week column) opens that day's timeline in Today.
+- Habit list card under both views, with New habit.
+- Never opens by itself: only the sidebar, the menu bar door, or the URL.
+
+### Menu bar
+- A Calendar door (five small doors now) and one habit line: the next
+  unchecked habit for today, "n of m habits", and a check button.
+
+### Needs a Mac compile and click-through
+- Everything in this section. Most likely compile nits: SwiftUI type-checking
+  in `CalendarView` (long view builders), `@MainActor` inference for
+  `toggleHabit` called from view closures, and the `Habit` lightweight
+  migration on the existing store.
+- Click-away: confirm a chip `Menu` in the bar does not count as "clicking
+  away" (it shouldn't: menus don't take key), and that the first-run mic
+  prompt doesn't close the bar.
+- Five menu bar doors fit in 260 pt (labels scale to 0.8 if needed).
+- Reminders: grant notifications, make "eat almonds daily at 8" with a reminder,
+  check `getPendingNotificationRequests` shows `habit-…` entries.
+
+## Mac run of a2b2e37 / 0e1bf4e (2 Dec 2026, ~00:50 IST)
+- `BUILD SUCCEEDED` first try. Launch: 0 windows. `yapi://type`: 420x48 bar.
+  Habit and habit + task captures saved correctly. `yapi://calendar` opened
+  only on request. Screen was locked, so no screenshots. Bar reported
+  `key=false appActive=false` (likely the lock).
+
+## Fixes and smaller functions (2 Dec 2026, ~01:20 IST). NOT Mac-compiled yet
+The Mac screen was locked, so this was only `swiftc -parse` + LogicChecks
+(149 checks pass).
+
+Fixes
+- Bar focus: activation retried at 0, 80, 250, 600 ms until the bar is key.
+- `HabitReminderScheduler`: `@preconcurrency import UserNotifications`, no
+  captured center (the two Sendable warnings).
+- Undo after the bar fades: menu bar shows "Undo last capture" for 10 min
+  (`RecentCapture`). The bar's Undo all uses the same path. Undo also removes
+  people first named in that capture who have no other tasks.
+- Click-away ignores focus changes while a chip menu (NSMenu) is open.
+
+Functions
+- Talk about what exists (`CaptureCommand`, `ItemMatcher`, `CaptureActions`):
+  "I finished the Maggi", "done with the essay", "mark call mom as done",
+  "move the SORM assignment to tomorrow", "push call mom to friday at 5pm",
+  "postpone gym tonight", "skip almonds today", "no almonds today". It matches
+  an open task or habit by shared words (most of what he said must be in the
+  title). It changes that item and never creates a duplicate. With no clear
+  match, nothing changes; the bar says so and offers "Save as a task".
+  Skipping a habit marks it "Resting today" (no reminder, not counted).
+  Skipping a task moves it to tomorrow. Each change can be undone.
+- Bar keys: Return saves, Esc leaves, Up / Down move a time he already said by
+  15 min (ignored when there is no time).
+- Bar confirmation, on hover: tasks get Tomorrow / edit / drop (and spelling);
+  habits get edit / drop; changes get undo (drop).
+- Quiet one-off reminders: only when he said a clock time, said "remind", or
+  set the time himself. No sound. Existing timed tasks without that flag no
+  longer get new reminders.
+- Calendar week blocks: right-click for Done / Not done yet / Move to tomorrow
+  (tasks) or Done today (habits), and Open this day.
+- Habits: Skip today / Back on today in the habit context menu and the menu
+  bar habit line; checking a resting habit clears the rest. The pet never decays.
+
+## List, Habits tracker, optional Mac Calendar (3 Dec 2026). NOT Mac-compiled yet
+Written with the Mac offline: only `swiftc -parse` on every file and LogicChecks
+(149 pass; nothing in this change is pure logic, so no new checks).
+
+- **List** (sidebar, menu bar door, `yapi://list`): open / today / upcoming /
+  any time / resting / done, a folder menu and a search. Older open tasks sit
+  under "From earlier days" (never "overdue"). Row: check, folder dot, title,
+  people, when, folder; right-click has the usual task menu.
+- **Habits** (sidebar, menu bar door, `yapi://habits`): today's habits to tick
+  (skip and resting as before), every habit with its schedule in words, a
+  two-week strip (filled = checked off, moon = resting, plain ring = on the
+  schedule, nothing otherwise; no streak, no red), paused habits apart, calm
+  empty state, New habit sheet. Voice capture of habits is unchanged.
+- **Menu bar**: doors are now Today, List, Calendar, Habits, More (Focus,
+  Journal, Patterns). Needs a look at 260 pt.
+- **Mac Calendar (optional)**: Settings toggle, default off. EventKit read only
+  (`requestFullAccessToEvents`), shown in Today as "From your Mac Calendar".
+  Google events appear only if Google is added in System Settings > Internet
+  Accounts. Nothing is stored, sent or edited. Entitlement
+  `personal-information.calendars` and `NSCalendarsFullAccessUsageDescription`
+  added. See `docs/INTEGRATIONS.md` (EventKit vs later Google OAuth vs Composio).
+- Needs a Mac compile and click-through: all of the above; the calendar
+  permission prompt; whether the sandbox entitlement is enough for EventKit.
+
+
+## Evidence-informed methods (3 Dec 2026, branch yapi-v2-methods)
+
+**Written on a Linux box without Xcode.** SwiftData schema changes are
+additive (defaults on all new fields) for lightweight migration. Logic tests
+pass in LogicChecks. No Mac compilation yet.
+
+Ten evidence-based features, framed as helpful habits (not medical treatment):
+
+1. **Implementation intentions** (Gollwitzer): optional "When ___, I'll ___"
+   field on tasks, shown on task rows and in Today.
+2. **Behavioral activation (tiny next step)**: when stuck or task open a while,
+   suggest/write one step under 2 minutes; optional 1-5 mood before/after.
+3. **Time estimation practice**: optional estimate when starting; Yapi times it;
+   gentle weekly "your guesses vs actual" insight (no red, no scores).
+4. **Body doubling**: focus session where the pet works beside you, with
+   optional start intention and end check-in.
+5. **CBT thought check**: procrastination prompt (worry, kinder version,
+   smallest step) saved to Journal.
+6. **Flexible pomodoro**: 10/15/25 min; at end offer "keep going" (hyperfocus
+   friendly) or "take a break".
+7. **Habit stacking** (Tiny Habits): habits can have "After I ___" anchor.
+8. **Launch at login** via SMAppService (off by default).
+9. **Gentle reminders** via UserNotifications: opt-in, action-worded, max a few
+   per day, quiet hours (10 PM – 8 AM default).
+10. **Weekly review** (5 min): pick 3 things for the week, no guilt list of
+    misses.
+
+New models: `PomodoroSession`, `ThoughtCheckEntry`, `WeeklyPlan`.
+Extended `TaskItem`: `implementationIntention`, `estimatedMinutes`, `actualMinutes`,
+`estimateRecordedAt`, `tinyNextStep`, `tinyStepMoodBefore`, `tinyStepMoodAfter`,
+`tinyStepCompletedAt`, `stuckMarkedAt`.
+Extended `Habit`: `anchorBehavior`.
+
+Services: `TimeEstimationTracker`, `GentleReminderService`, `WeeklyReviewService`.
+Backup schema bumped to v2; older backups still import.
+Logic tests: estimation stats, reminder throttling, weekly review date math,
+backup round trip.
+Doc: `docs/METHODS.md` with plain-language research citations.
+
+Hard rules: bar stays compact; main window never opens by itself; no streaks,
+shame, or "overdue"; pet never decays; never start the mic; capture never sends
+email; no launchd/sudo; no network calls for these features; all settings off
+by default where they cause notifications or login items; SwiftData changes
+additive/lightweight-migration safe.
+
+**Not verified**: UI views (not built yet), Settings integration, Today/task
+context menu, actual Mac compilation.
+
+## 3 Dec 2026: optional Google Calendar (Composio), calendar helper, backup
+
+- **All optional, all off by default.** With the toggles off Yapi behaves
+  exactly as before: no network, no calendar card, no "Add to Google
+  Calendar" in task menus.
+- **Google Calendar through Composio**: Settings section with key (Keychain
+  only), Connect (opens Composio's Google sign-in in the browser), status,
+  Disconnect, "Show my Google events in Today". Details and the privacy note
+  (data passes through Composio's servers) in `docs/INTEGRATIONS.md`.
+- **Calendar helper (AI)**: "add to calendar: meeting with Prem tomorrow 4pm
+  for 30 min" in the bar shows a confirmation card (title, date and time,
+  length). Only a click on "Add to Google Calendar" creates the event (no
+  guests, no Meet link, no emails). Return never creates it. Task right-click
+  has "Add to Google Calendar...". Parsing is on-device.
+- **Move to a new Mac**: export/import a readable `.yapibackup` JSON with
+  schemaVersion; merge (dedupe by id) or replace (safety copy first); optional
+  daily export to a picked folder. See `docs/BACKUP.md`.
+- Entitlements added: `network.client` (Composio only), `files.bookmarks.app-scope`
+  (daily backup folder).
+- Built and installed on the Mac on 3 Dec. LogicChecks: all passed, with new
+  event-parser and backup round-trip checks. The bar card was checked live:
+  it shows, Return does not save or create anything, Esc closes. Composio
+  calls are not verified end to end (needs his key and Google sign-in).

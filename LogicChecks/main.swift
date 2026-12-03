@@ -1,0 +1,477 @@
+import Foundation
+
+var failures = 0
+func check(_ cond: Bool, _ msg: String) { if !cond { failures += 1; print("FAIL:", msg) } else { print("ok:", msg) } }
+
+// TextRules
+let d = TextRules.statedDuration(in: "write essay for 2 hours tomorrow")
+check(d?.seconds == 7200, "duration 2h")
+check(TextRules.statedDuration(in: "call mom for half an hour")?.seconds == 1800, "half an hour")
+check(TextRules.statedDuration(in: "meet in 2 hours") == nil, "in 2 hours is not a duration")
+check(TextRules.withBuffer(3600) == 3960, "buffer 10%")
+check(TextRules.withBuffer(600) == 900, "buffer min 5m")
+check(TextRules.classifyFolder("Submit BIPA assignment", folders: FolderSeed.all) == "University", "folder university")
+check(TextRules.classifyFolder("call mom", folders: FolderSeed.all) == "Relationships", "folder relationships")
+check(TextRules.classifyFolder("homework stuff", folders: FolderSeed.all) == nil, "no 'home' in homework")
+check(TextRules.classifyFolder("prepare for PromptWars hackathon", folders: FolderSeed.all) == "Friends", "friends")
+check(TextRules.classifyFolder("fix PR for engineering", folders: FolderSeed.all) == "Work", "work")
+let t = "remind me to call mom tomorrow at 6pm for 20 min"
+let durR = TextRules.statedDuration(in: t)!.range
+let dateR = (t as NSString).range(of: "tomorrow at 6pm")
+print("title:", TextRules.cleanTitle(t, removing: [durR, dateR]))
+check(TextRules.cleanTitle(t, removing: [durR, dateR]) == "Call mom", "clean title")
+check(TextRules.cleanTitle("submit report by", removing: []) == "Submit report", "dangling by")
+check(TextRules.heuristicNames(in: "call Riya about the deck and text Arjun").contains("Riya"), "name Riya")
+check(TextRules.heuristicNames(in: "meet Tomorrow").isEmpty, "not name Tomorrow")
+check(TextRules.uniqueNames(["Riya","riya","Me"]) == ["Riya"], "unique names")
+check(TextRules.mentionsTime("call mom tonight"), "mentions tonight")
+check(!TextRules.mentionsTime("buy milk"), "no time words")
+check(TextRules.hasClockTime("at 6pm"), "clock 6pm")
+check(TextRules.defaultDuration(for: "call dad") == 900, "default call 15m")
+
+// ParseMerger
+let now = ISO8601DateFormatter().date(from: "2026-12-01T15:00:00Z")!
+var rules = ParsedTaskData(title: "Call riya", duration: 1800, inferredFolder: nil, people: [])
+let draft = ModelDraft(title: "call Riya", folderKey: "friends", people: ["Riya", "Elon"], dayOffset: 1, hour: 18, minute: 0)
+let m = ParseMerger.merge(rules: rules, draft: draft, input: "remind me call riya tomorrow evening", now: now)
+check(m.title == "Call Riya", "merge title")
+check(m.inferredFolder == "Friends", "merge folder")
+check(m.people == ["Riya"], "hallucinated person dropped: \(m.people)")
+check(m.duration == 1800 && !m.durationWasStated, "model never sets a duration")
+check(m.scheduledTime != nil, "model fills time when user said tomorrow evening")
+check(m.source == .onDevice, "source")
+let noTime = ParseMerger.merge(rules: rules, draft: draft, input: "call riya", now: now)
+check(noTime.scheduledDate == nil && noTime.scheduledTime == nil, "model can't invent a time")
+rules.durationWasStated = true; rules.duration = 7200
+check(ParseMerger.merge(rules: rules, draft: draft, input: "x", now: now).duration == 7200, "stated duration wins")
+
+// Ashish's runtime cases (1 Dec 2026)
+let in1 = "Email Ashish Malla saying that he is a good boy"
+let r1 = ParsedTaskData(title: in1, duration: 1800, inferredFolder: nil, people: TextRules.uniqueNames(["Email Ashish Malla"] + TextRules.heuristicNames(in: in1), input: in1))
+check(r1.people == ["Ashish Malla"], "no verb in name, one person: \(r1.people)")
+let m1 = ParseMerger.merge(rules: r1, draft: ModelDraft(title: "Respond to email", folderKey: "inbox", people: ["Email Ashish Mala", "Ashish Mala"], dayOffset: -1, hour: -1, minute: 0), input: in1, now: now)
+check(m1.title == in1, "vague model title rejected: \(m1.title)")
+check(m1.people == ["Ashish Malla"], "model misspelling not added, typed spelling kept: \(m1.people)")
+check(!m1.durationWasStated && m1.scheduledTime == nil, "no invented duration/time")
+let in1b = "Email Ashish Mala saying that he is a good boy"
+check(TextRules.uniqueNames(["Email Ashish Mala", "Ashish Mala", "Ashish"], input: in1b) == ["Ashish Mala"], "heard spelling kept, not split")
+let in2 = "Ask why Prem is not responding to me"
+let r2 = ParsedTaskData(title: in2, duration: 1800, inferredFolder: nil, people: TextRules.uniqueNames(["Prem"], input: in2)) // NLTagger finds Prem on macOS
+let m2 = ParseMerger.merge(rules: r2, draft: ModelDraft(title: "Find out why Prem is not responding", folderKey: "friends", people: ["Prem"], dayOffset: -1, hour: -1, minute: 0), input: in2, now: now)
+check(m2.title == in2, "ask kept: \(m2.title)")
+check(m2.people == ["Prem"], "Prem kept")
+check(TextRules.acceptsModelTitle("Call Riya", rulesTitle: "Call riya", people: []), "tidy title accepted")
+check(!TextRules.acceptsModelTitle("Call Riya about stuff", rulesTitle: "Call riya", people: []), "padded title rejected")
+check(TextRules.cleanName("Email") == nil, "bare verb is not a name")
+check(TextRules.heuristicNames(in: "Email Ashish about it") == ["Ashish"], "capital verb heuristic: \(TextRules.heuristicNames(in: "Email Ashish about it"))")
+check(TextRules.spellingInInput("al", input: "alright then") == nil, "whole-word match only")
+
+// Multi-task split (one stretch, several tasks)
+let one1 = "Email Ashish Malla saying that he is a good boy"
+check(TaskSplitter.split(one1) == [one1], "example 1 stays one task")
+let one2 = "Ask why Prem is not responding to me"
+check(TaskSplitter.split(one2) == [one2], "example 2 stays one task")
+check(TaskSplitter.split("Email Ashish and tell him he is a good boy").count == 1, "plain 'and' inside one ask stays one")
+let two = TaskSplitter.split("Email Ashish Malla saying he is a good boy and then ask why Prem is not responding to me")
+check(two == ["Email Ashish Malla saying he is a good boy", "ask why Prem is not responding to me"], "and then -> two: \(two)")
+let three = TaskSplitter.split("Call mom, also finish the SORM assignment by Friday, and text Prem I am free tomorrow")
+check(three == ["Call mom", "finish the SORM assignment by Friday", "text Prem I am free tomorrow"], "three: \(three)")
+if three.count == 3 {
+    check(!TextRules.mentionsTime(three[0]) && TextRules.heuristicNames(in: three[0]).isEmpty, "call mom: no time, no people")
+    check(TextRules.hasDayWords(three[1]) && TextRules.classifyFolder(three[1], folders: FolderSeed.all) == "University", "SORM: Friday + University")
+    check(TextRules.uniqueNames(TextRules.heuristicNames(in: three[2]), input: three[2]) == ["Prem"], "text Prem: Prem only")
+    check(TextRules.statedDuration(in: three.joined(separator: " ")) == nil, "no duration stated in any")
+}
+check(TaskSplitter.split("1. call mom\n2. buy milk\n3. text Prem").count == 3, "numbered lines")
+check(TaskSplitter.split("1. call mom 2. buy milk").count == 2, "inline numbered")
+check(TaskSplitter.split("meet Riya at 2. 3 pens needed").count == 1, "numbers that aren't a list")
+check(TaskSplitter.split("Call mom. Buy milk on the way home.").count == 2, "two sentences, two actions")
+check(TaskSplitter.split("Call mom. She wants the recipe.").count == 1, "second sentence without an action stays")
+check(TaskSplitter.split("call mom also finish the essay").count == 2, "bare also between actions")
+check(TaskSplitter.split("Tell Prem I also need the notes").count == 1, "also inside an ask stays")
+check(TaskSplitter.split("buy milk and then").count == 1, "dangling marker is not a task")
+check(TaskSplitter.split("Pick up groceries, then call dad").count == 2, ", then + verb")
+check(TaskSplitter.split("Meet Riya, then the deck").count == 1, ", then without a verb stays")
+// Other languages: explicit markers only, words kept as said
+let hi = TaskSplitter.split("माँ को फ़ोन करना है और फिर प्रेम को मैसेज भेजना है")
+check(hi == ["माँ को फ़ोन करना है", "प्रेम को मैसेज भेजना है"], "Hindi और फिर: \(hi)")
+check(TaskSplitter.split("माँ को फ़ोन करना है और प्रेम से पूछना है").count == 1, "Hindi plain और stays one")
+let te = TaskSplitter.split("అమ్మకు కాల్ చేయాలి ఆ తర్వాత ప్రేమ్‌కు మెసేజ్ పంపాలి")
+check(te.count == 2, "Telugu ఆ తర్వాత: \(te)")
+
+// Spelled your way
+let fixes = [SpellingCorrection(heard: "Mala", written: "Malla")]
+check(SpellingCorrections.apply(fixes, to: "Email Ashish Mala saying hi") == "Email Ashish Malla saying hi", "Mala -> Malla")
+check(SpellingCorrections.apply([], to: "Email Ashish Mala") == "Email Ashish Mala", "no list: keep his words")
+check(SpellingCorrections.apply(fixes, to: "Email Ashish Malla") == "Email Ashish Malla", "already right: untouched")
+check(SpellingCorrections.apply(fixes, to: "Call Prem about Malaysia trip") == "Call Prem about Malaysia trip", "never rewrites other words")
+check(SpellingCorrections.apply([SpellingCorrection(heard: "sorm", written: "SORM")], to: "finish sorm deck") == "finish SORM deck", "jargon")
+check(SpellingCorrections.apply([SpellingCorrection(heard: "Ashish Mala", written: "Ashish Malla"), SpellingCorrection(heard: "Mala", written: "Mallah")], to: "Ashish  Mala and Mala") == "Ashish Malla and Mallah", "longer phrase first")
+let fixedNames = TextRules.uniqueNames(TextRules.heuristicNames(in: SpellingCorrections.apply(fixes, to: "Email Ashish Mala")), input: SpellingCorrections.apply(fixes, to: "Email Ashish Mala"))
+check(fixedNames == ["Ashish Malla"], "corrected name flows into people: \(fixedNames)")
+
+// Format
+check(Format.minutes(3900) == "1h 5m", "format 1h 5m")
+check(Format.minutes(1800) == "30m", "format 30m")
+check(Format.clock(65) == "1:05", "clock")
+
+// Usage engine
+var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+let base = cal.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 9))!
+var segs: [UsageSegment] = []
+// 9:00-10:00 Xcode in 5-min slices (one stretch), 10:00-11:00 rapid switching
+for i in 0..<12 { segs.append(UsageSegment(start: base.addingTimeInterval(Double(i)*300), duration: 300, appName: "Xcode", bundleID: "com.apple.dt.Xcode")) }
+for i in 0..<30 { let app = i % 2 == 0 ? ("Safari","com.apple.Safari") : ("Slack","com.tinyspeck.slack"); segs.append(UsageSegment(start: base.addingTimeInterval(3600 + Double(i)*120), duration: 115, appName: app.0, bundleID: app.1)) }
+// 14:00-15:00 Notes calm
+for i in 0..<3 { segs.append(UsageSegment(start: base.addingTimeInterval(5*3600 + Double(i)*900), duration: 900, appName: "Notes", bundleID: "com.apple.Notes")) }
+let r = UsageInsightsEngine.report(samples: segs, focus: [FocusSegment(start: base, duration: 1500)], comebackTasks: 2, days: 1, now: base.addingTimeInterval(8*3600), calendar: cal)
+check(Int(r.totalTracked) == 12*300 + 30*115 + 3*900, "total tracked")
+check(r.longestStretch?.appName == "Xcode" && Int(r.longestStretch!.duration) == 3600, "longest stretch merged: \(String(describing: r.longestStretch))")
+check(r.hourly.count == 24, "24 buckets")
+check(r.totalSwitches >= 29, "switches \(r.totalSwitches)")
+check(r.topApps.first?.appName == "Xcode", "top app")
+for o in r.observations { print("  obs:", o.text) }
+check(r.observations.contains { $0.kind == .stretch }, "stretch observation")
+check(r.observations.contains { $0.kind == .comeback }, "comeback observation")
+let banned = ["lazy","wasted","failed","behind","overdue","should","streak","unproductive"]
+let allText = r.observations.map(\.text).joined(separator: " ").lowercased()
+check(!banned.contains { allText.contains($0) }, "no guilt words in observations")
+// Capture stats (Patterns): real counts only
+let cnow = cal.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 20))!
+let ev = [
+    CaptureEvent(date: cnow.addingTimeInterval(-3600), spoken: true, taskCount: 3),
+    CaptureEvent(date: cnow.addingTimeInterval(-7200), spoken: false, taskCount: 1),
+    CaptureEvent(date: cnow.addingTimeInterval(-3 * 86400), spoken: true, taskCount: 1),
+    CaptureEvent(date: cnow.addingTimeInterval(-40 * 86400), spoken: false, taskCount: 2)
+]
+let cs = CaptureStats.make(ev, rangeDays: 7, now: cnow, calendar: cal)
+check(cs.captures == 3 && cs.tasks == 5 && cs.spoken == 2 && cs.typed == 1 && cs.daysWithCaptures == 2, "capture stats 7 days: \(cs)")
+check(cs.daily.count == 84 && cs.daily.last == 2 && cs.daily.reduce(0, +) == 4, "grid has every real capture, nothing else")
+check(CaptureStats.make([], rangeDays: 7, now: cnow, calendar: cal).captures == 0, "no records, no numbers")
+
+
+// Habits and repeats
+var hcal = Calendar(identifier: .gregorian); hcal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+let h1 = HabitParser.parse("eat almonds every morning")
+check(h1?.title == "Eat almonds" && h1?.recurrence.kind == .daily && h1?.recurrence.partOfDay == "morning" && h1?.recurrence.hour == nil, "almonds every morning, no invented clock: \(String(describing: h1))")
+let h2 = HabitParser.parse("eat almonds daily at 8")
+check(h2?.title == "Eat almonds" && h2?.recurrence.hour == 8 && h2?.recurrence.minute == 0 && h2?.recurrence.cronExpression == "0 8 * * *", "almonds daily at 8: \(String(describing: h2))")
+let h3 = HabitParser.parse("every weekday after lunch take a walk")
+check(h3?.title == "Take a walk" && h3?.recurrence.weekdays == [2, 3, 4, 5, 6] && h3?.recurrence.partOfDay == "after lunch" && h3?.recurrence.hour == nil, "weekday walk: \(String(describing: h3))")
+let h4 = HabitParser.parse("remind me to water the plants every Monday at 7pm")
+check(h4?.title == "Water the plants" && h4?.recurrence.weekdays == [2] && h4?.recurrence.hour == 19, "plants Monday 7pm: \(String(describing: h4))")
+check(h4?.recurrence.cronExpression == "0 19 * * 1", "plants as cron")
+let h5 = HabitParser.parse("0 8 * * * eat almonds")
+check(h5?.title == "Eat almonds" && h5?.recurrence.kind == .cron && h5?.recurrence.cron == "0 8 * * *", "cron capture: \(String(describing: h5))")
+check(HabitParser.parse("every other day stretch")?.recurrence.intervalDays == 2, "every other day")
+check(HabitParser.parse("call grandma every 3 days")?.recurrence.intervalDays == 3, "every 3 days")
+check(HabitParser.parse("gym on mondays and thursdays at 6")?.recurrence.weekdays == [2, 5], "plural days list")
+check(HabitParser.parse("gym on mondays and thursdays at 6")?.recurrence.hour == 18, "at 6 reads as evening")
+// One-offs stay tasks
+check(HabitParser.parse("submit the report on Monday") == nil, "on Monday is a one-off")
+check(HabitParser.parse(one1) == nil && HabitParser.parse(one2) == nil, "his two sentences are not habits")
+check(HabitParser.parse("Call mom tonight") == nil, "tonight is a one-off")
+check(HabitParser.parse("meet at 8 for 20 min") == nil, "time alone is not a habit")
+for phrase in ["eat almonds every morning", "eat almonds daily at 8", "every weekday after lunch take a walk", "remind me to water the plants every Monday at 7pm", "0 8 * * * eat almonds"] {
+    check(TaskSplitter.split(phrase).count == 1, "habit phrase stays one part: \(phrase)")
+}
+// Habit + one-off in one stretch
+let mixed = TaskSplitter.split("eat almonds every morning and then email Ashish Malla about the deck")
+check(mixed.count == 2 && HabitParser.parse(mixed[0]) != nil && HabitParser.parse(mixed[1]) == nil, "habit + one-off split: \(mixed)")
+check(TaskSplitter.split(one1).count == 1 && TaskSplitter.split(one2).count == 1, "his two sentences still one task each")
+// Spelling still applies before habits
+let spelt = SpellingCorrections.apply([SpellingCorrection(heard: "almons", written: "almonds")], to: "eat almons daily at 8")
+check(HabitParser.parse(spelt)?.title == "Eat almonds", "spelling applies before habit parse")
+// Occurrence math
+let mon = hcal.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 10))! // Monday
+let tue = hcal.date(byAdding: .day, value: 1, to: mon)!
+let sat = hcal.date(from: DateComponents(year: 2026, month: 12, day: 5, hour: 10))!
+check(h3!.recurrence.occurs(on: mon, calendar: hcal) && !h3!.recurrence.occurs(on: sat, calendar: hcal), "weekdays occur Mon not Sat")
+check(h4!.recurrence.occurs(on: mon, calendar: hcal) && !h4!.recurrence.occurs(on: tue, calendar: hcal), "Mondays only")
+var alt = Recurrence(); alt.intervalDays = 2; alt.anchorDay = mon
+check(alt.occurs(on: mon, calendar: hcal) && !alt.occurs(on: tue, calendar: hcal) && alt.occurs(on: hcal.date(byAdding: .day, value: 2, to: mon)!, calendar: hcal), "every other day from anchor")
+check(h1!.recurrence.upcoming(after: mon, count: 3, calendar: hcal).isEmpty, "no time said, no notifications")
+let up = h2!.recurrence.upcoming(after: mon, count: 3, calendar: hcal)
+check(up.count == 3 && hcal.component(.hour, from: up[0]) == 8 && hcal.isDate(up[0], inSameDayAs: tue), "next 8 AMs start tomorrow: \(up)")
+check(h1!.recurrence.placementHour == 9 && h3!.recurrence.placementHour == 14, "placement from part of day")
+// Cron
+let cr = CronSchedule("*/15 9-17 * * 1-5")
+check(cr != nil && cr!.minutes == [0, 15, 30, 45] && cr!.hours.count == 9 && cr!.weekdays == [2, 3, 4, 5, 6], "cron fields")
+check(CronSchedule("0 8 * * 7")?.weekdays == [1] && CronSchedule("0 8 * * sun")?.weekdays == [1], "cron Sunday as 7 and sun")
+check(CronSchedule("61 8 * * *") == nil && CronSchedule("0 8 * *") == nil && CronSchedule("eat almonds now please ok") == nil, "bad cron rejected")
+let nx = CronSchedule("30 7 * * 1")!.next(after: tue, calendar: hcal)!
+check(hcal.component(.weekday, from: nx) == 2 && hcal.component(.hour, from: nx) == 7 && hcal.component(.minute, from: nx) == 30, "cron next Monday 7:30")
+check(CronSchedule("0 9 1,15 * 1")!.occurs(onDay: mon, calendar: hcal), "cron dom OR dow")
+check(CronSchedule("0 8 * * *")!.describe(calendar: hcal).hasPrefix("Every day"), "cron in words: \(CronSchedule("0 8 * * *")!.describe(calendar: hcal))")
+check(!h3!.recurrence.describe(calendar: hcal).contains("\u{2014}"), "no em dash in words")
+print("  words:", h1!.recurrence.describe(calendar: hcal), "|", h2!.recurrence.describe(calendar: hcal), "|", h3!.recurrence.describe(calendar: hcal), "|", h4!.recurrence.describe(calendar: hcal))
+
+// Easy to leave: parked draft
+let dd = UserDefaults(suiteName: "yapi-logic-\(UUID().uuidString)")!
+let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+CaptureDraft.park("  call the bank about  ", defaults: dd, now: t0)
+check(CaptureDraft.recent(defaults: dd, now: t0.addingTimeInterval(60)) == "call the bank about", "draft comes back soon after")
+check(CaptureDraft.recent(defaults: dd, now: t0.addingTimeInterval(16 * 60)) == nil, "draft forgotten after 15 min")
+check(CaptureDraft.recent(defaults: dd, now: t0.addingTimeInterval(60)) == nil, "stale draft cleared for good")
+CaptureDraft.park("   ", defaults: dd, now: t0)
+check(CaptureDraft.recent(defaults: dd, now: t0) == nil, "empty text never parked")
+
+// Commands about existing items
+check(CaptureCommand.parse("I finished the Maggi") == .complete(query: "Maggi"), "finished the Maggi: \(String(describing: CaptureCommand.parse("I finished the Maggi")))")
+check(CaptureCommand.parse("done with the essay") == .complete(query: "essay"), "done with")
+check(CaptureCommand.parse("mark call mom as done") == .complete(query: "call mom"), "mark as done")
+check(CaptureCommand.parse("the SORM assignment is done") == .complete(query: "SORM assignment"), "X is done")
+if case .move(let q, let t)? = CaptureCommand.parse("move the SORM assignment to tomorrow") {
+    check(q == "SORM assignment" && t.day == .tomorrow && t.hour == nil, "move SORM to tomorrow")
+} else { check(false, "move SORM to tomorrow parsed") }
+if case .move(let q, let t)? = CaptureCommand.parse("push call mom to friday at 5pm") {
+    check(q == "call mom" && t.day == .weekday(6) && t.hour == 17, "push to friday 5pm")
+} else { check(false, "push to friday parsed") }
+if case .move(_, let t)? = CaptureCommand.parse("postpone gym tonight") { check(t.day == .evening, "postpone tonight") } else { check(false, "postpone tonight parsed") }
+check(CaptureCommand.parse("skip almonds today") == .skipToday(query: "almonds"), "skip almonds today")
+check(CaptureCommand.parse("no almonds today") == .skipToday(query: "almonds"), "no X today")
+check(CaptureCommand.parse("no sugar after 8") == nil, "no X without today is not a skip")
+// Not commands: normal captures stay captures
+for phrase in ["call mom", "finish the essay by 5", "eat almonds every morning", "move out boxes", "Email Ashish Malla saying that he is a good boy", "Ask why Prem is not responding to me", "email the move to tomorrow team"] {
+    check(CaptureCommand.parse(phrase) == nil, "not a command: \(phrase)")
+}
+// Matching
+let ida = UUID(), idb = UUID(), idc = UUID()
+let cands = [ItemMatcher.Candidate(id: ida, title: "Cook Maggi"), ItemMatcher.Candidate(id: idb, title: "Submit SORM assignment"), ItemMatcher.Candidate(id: idc, title: "Eat almonds")]
+check(ItemMatcher.best("Maggi", in: cands) == ida, "match Maggi")
+check(ItemMatcher.best("SORM assignment", in: cands) == idb, "match SORM")
+check(ItemMatcher.best("almonds", in: cands) == idc, "match almonds (plural)")
+check(ItemMatcher.best("essay", in: cands) == nil, "no match, nothing changed")
+check(ItemMatcher.best("assignment for physics", in: cands) == nil, "weak match refused")
+// Move targets
+var mcal = Calendar(identifier: .gregorian); mcal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+let tue10 = mcal.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 10))! // Tuesday
+let had = mcal.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 16, minute: 30))!
+let mv1 = MoveTarget(day: .tomorrow).resolve(now: tue10, currentTime: had, calendar: mcal)
+check(mcal.component(.day, from: mv1.day) == 2 && mv1.time.map { mcal.component(.hour, from: $0) } == 16, "tomorrow keeps 4:30")
+let mv2 = MoveTarget(day: .tomorrow).resolve(now: tue10, currentTime: nil, calendar: mcal)
+check(mv2.time == nil, "untimed stays untimed")
+let mv3 = MoveTarget(day: .nextWeek).resolve(now: tue10, currentTime: nil, calendar: mcal)
+check(mcal.component(.weekday, from: mv3.day) == 2 && mcal.component(.day, from: mv3.day) == 7, "next week is Monday 7th")
+let mv4 = MoveTarget(day: .weekday(3)).resolve(now: tue10, currentTime: nil, calendar: mcal)
+check(mcal.component(.day, from: mv4.day) == 8, "Tuesday means next Tuesday")
+let mv5 = MoveTarget(day: .evening).resolve(now: tue10, currentTime: nil, calendar: mcal)
+check(mv5.time.map { mcal.component(.hour, from: $0) } == 18, "tonight 6 PM")
+// Commands still split from tasks in one stretch
+let cmix = TaskSplitter.split("I finished the Maggi and then call mom at 6")
+check(cmix.count == 2 && CaptureCommand.parse(cmix[0]) != nil && CaptureCommand.parse(cmix[1]) == nil, "command + task split: \(cmix)")
+
+// MARK: Calendar helper (EventProposalParser)
+let ecal = Calendar.current
+let enow = Date()
+let etomorrow = ecal.date(byAdding: .day, value: 1, to: ecal.startOfDay(for: enow))!
+check(EventProposalParser.explicitIntent("add to calendar: meeting with Prem tomorrow 4pm for 30 min") == "meeting with Prem tomorrow 4pm for 30 min", "intent: add to calendar prefix")
+check(EventProposalParser.explicitIntent("Add dentist friday 10am to my Google Calendar") == "dentist friday 10am", "intent: trailing to my google calendar")
+check(EventProposalParser.explicitIntent("calendar: standup 9:30am") == "standup 9:30am", "intent: calendar colon")
+check(EventProposalParser.explicitIntent("schedule call with Riya tomorrow 5pm") == "call with Riya tomorrow 5pm", "intent: schedule")
+check(EventProposalParser.explicitIntent("call mom at 6") == nil, "no intent: plain task")
+check(EventProposalParser.explicitIntent("buy a calendar for my desk") == nil, "no intent: calendar as a thing")
+check(EventProposalParser.explicitIntent("add to calendar") == nil, "no intent: nothing after the words")
+if let e1 = EventProposalParser.parse("meeting with Prem tomorrow 4pm for 30 min", now: enow) {
+    check(e1.title == "Meeting with Prem", "event title: \(e1.title)")
+    check(ecal.isDate(e1.start, inSameDayAs: etomorrow), "event day tomorrow")
+    check(ecal.component(.hour, from: e1.start) == 16 && ecal.component(.minute, from: e1.start) == 0, "event 4 PM")
+    check(e1.durationMinutes == 30 && e1.durationWasStated && e1.timeWasStated, "event 30 min stated")
+} else { check(false, "event parse 1") }
+if let e2 = EventProposalParser.parse("dentist tomorrow 10am to 11:30am", now: enow) {
+    check(e2.title == "Dentist", "range title: \(e2.title)")
+    check(ecal.component(.hour, from: e2.start) == 10 && e2.durationMinutes == 90, "range 10 to 11:30 is 90 min (\(e2.durationMinutes))")
+    check(ecal.isDate(e2.start, inSameDayAs: etomorrow), "range keeps tomorrow")
+} else { check(false, "event parse 2") }
+if let e3 = EventProposalParser.parse("review tomorrow 4-5:30pm", now: enow) {
+    check(ecal.component(.hour, from: e3.start) == 16 && e3.durationMinutes == 90, "4-5:30pm (\(ecal.component(.hour, from: e3.start)), \(e3.durationMinutes))")
+} else { check(false, "event parse 3") }
+if let e4 = EventProposalParser.parse("team sync tomorrow", now: enow) {
+    check(!e4.timeWasStated && !e4.durationWasStated, "no time, no length: both guessed")
+    check(ecal.component(.hour, from: e4.start) == 9 && e4.durationMinutes == 30, "guess 9 AM, 30 min")
+    check(e4.title == "Team sync", "title team sync: \(e4.title)")
+} else { check(false, "event parse 4") }
+if let e5 = EventProposalParser.parse("call with Riya tomorrow 6pm for 1 hour", now: enow) {
+    check(e5.durationMinutes == 60 && ecal.component(.hour, from: e5.start) == 18, "1 hour at 6 PM")
+    check(e5.title == "Call with Riya", "title keeps person, no invented people: \(e5.title)")
+} else { check(false, "event parse 5") }
+check(EventProposalParser.looksLikeEvent("meeting with Prem tomorrow 4pm"), "looks like event")
+check(!EventProposalParser.looksLikeEvent("buy milk at 5pm"), "task is not an event")
+check(!EventProposalParser.looksLikeEvent("meeting notes"), "no time, no offer")
+check(EventProposalParser.split(minutes: 90) == (1, 30) && EventProposalParser.split(minutes: 30) == (0, 30), "hours and minutes split")
+let ist = TimeZone(identifier: "Asia/Kolkata")!
+let fixed = ISO8601DateFormatter().date(from: "2026-12-04T10:30:00Z")!
+check(EventProposalParser.naiveISO(fixed, timeZone: ist) == "2026-12-04T16:00:00", "naive ISO in IST")
+check(EventProposalParser.rfc3339(fixed, timeZone: ist) == "2026-12-04T16:00:00+05:30", "RFC3339 with offset: \(EventProposalParser.rfc3339(fixed, timeZone: ist))")
+
+// MARK: Backup round trip (YapiBackup)
+var bk = YapiBackup()
+bk.appVersion = "2.0"
+bk.exportedAt = ISO8601DateFormatter().date(from: "2026-12-03T07:00:00Z")!
+let pid = UUID(), tid = UUID(), hid = UUID(), jid = UUID()
+bk.folders = [.init(id: UUID(), name: "Work", colorHex: "#5B7FA6", iconName: "briefcase", keywords: ["pr"], sortOrder: 1)]
+bk.people = [.init(id: pid, name: "Prem", extractedFrom: "find out why Prem", firstMentioned: bk.exportedAt)]
+bk.tasks = [.init(id: tid, title: "Find out why Prem is not responding", notes: "", rawInput: "find out why Prem", createdAt: bk.exportedAt,
+                  scheduledDate: nil, scheduledTime: nil, duration: 1800, durationWasStated: false, completed: false, remindMe: false,
+                  completedAt: nil, markedAsHard: false, returnCount: 0, inferredFolder: nil, parsedBy: "rules", userEditedFields: false,
+                  lastTouchedAt: bk.exportedAt, isResting: false, peopleIDs: [pid])]
+bk.habits = [.init(id: hid, title: "Eat almonds", rawInput: "every morning eat almonds", createdAt: bk.exportedAt, recurrenceJSON: "{\"kind\":\"daily\"}",
+                   cron: "", folderName: nil, remindersOn: false, isPaused: false, doneDays: ["2026-12-01", "2026-12-02"], skippedDays: [])]
+bk.journal = [.init(id: jid, timestamp: bk.exportedAt, text: "felt calm", audioFileName: nil, duration: 0, transcribedOnDevice: true)]
+bk.settings = YapiBackup.exportableSettings(from: [
+    "yapi.parser.onDeviceEnabled": NSNumber(value: true),
+    "yapi.speech.language": "en-IN",
+    "yapi.capture.count": NSNumber(value: 3),
+    "yapi.composio.enabled": NSNumber(value: true),
+    "yapi.composio.connectedAccountId": "ca_123",
+    "yapi.backup.folderBookmark": "bookmark",
+    "yapi.someApiKey": "sk-should-not-leak",
+    "AppleLanguages": ["en"]
+])
+check(bk.settings["yapi.parser.onDeviceEnabled"] == .bool(true), "bool setting kept as bool")
+check(bk.settings["yapi.capture.count"] == .int(3), "int setting kept as int")
+check(bk.settings["yapi.speech.language"] == .string("en-IN"), "string setting kept")
+check(bk.settings.count == 3, "only plain yapi.* non-secret settings (\(bk.settings.keys.sorted()))")
+if let data = try? bk.encoded(), let json = String(data: data, encoding: .utf8) {
+    check(!json.lowercased().contains("composio") && !json.contains("sk-should-not-leak") && !json.contains("bookmark"), "no secrets or per-Mac links in the file")
+    check(json.contains("\"schemaVersion\" : 2"), "schemaVersion written")
+    let back = try? YapiBackup.decode(data)
+    check(back == bk, "backup round trip is identical")
+    check(back?.counts == YapiBackup.Counts(tasks: 1, habits: 1, checkIns: 2, journal: 1, folders: 1, people: 1, focus: 0, captures: 0, settings: 3), "counts")
+    let newer = json.replacingOccurrences(of: "\"schemaVersion\" : 2", with: "\"schemaVersion\" : 99")
+    do { _ = try YapiBackup.decode(Data(newer.utf8)); check(false, "newer version rejected") }
+    catch { check((error as? YapiBackup.ReadError) == .newerVersion(99), "newer version rejected") }
+    let notOurs = json.replacingOccurrences(of: "\"app\" : \"Yapi\"", with: "\"app\" : \"Other\"")
+    do { _ = try YapiBackup.decode(Data(notOurs.utf8)); check(false, "foreign file rejected") }
+    catch { check((error as? YapiBackup.ReadError) == .notAYapiBackup, "foreign file rejected") }
+} else { check(false, "backup encodes") }
+let plan = bk.mergePlan(existingTaskIDs: [tid], existingHabitIDs: [], existingJournalIDs: [], existingFolderNames: ["work"])
+check(plan == YapiBackup.MergePlan(newTasks: 0, newHabits: 1, newJournal: 1, newFolders: 0, skipped: 1), "merge dedupes by id")
+check(YapiBackup.mergedDays(["2026-12-02", "2026-12-01"], ["2026-12-02", "2026-12-03"]) == ["2026-12-01", "2026-12-02", "2026-12-03"], "check-ins union")
+check(YapiBackup.fileName(for: bk.exportedAt) == "Yapi-Backup-2026-12-03.yapibackup", "file name")
+
+// MARK: Evidence-informed methods (MethodsLogic)
+// Time estimation
+let est1 = MethodsLogic.EstimateRecord(estimated: 30, actual: 45, date: Date())
+check(abs(est1.ratio - 1.5) < 0.01, "estimation ratio 45/30 = 1.5")
+let est2 = MethodsLogic.EstimateRecord(estimated: 60, actual: 50, date: Date())
+check(abs(est2.ratio - 0.83) < 0.02, "estimation ratio 50/60 about 0.83")
+let insight = MethodsLogic.estimateInsight(from: [est1, est2])
+check(insight != nil && insight!.totalEstimates == 2, "insight from 2 estimates")
+check(insight!.ratioText == "about what you guess", "ratio text: \(insight!.ratioText)")
+check(MethodsLogic.estimateInsight(from: [est1, est2])?.encouragement == insight?.encouragement, "encouragement is stable")
+check(MethodsLogic.estimateInsight(from: []) == nil, "no insight from empty")
+let guessAt = hcal.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 10))!
+check(MethodsLogic.actualMinutes(from: guessAt, to: guessAt.addingTimeInterval(42 * 60)) == 42, "actual minutes since guess")
+check(MethodsLogic.actualMinutes(from: guessAt, to: guessAt.addingTimeInterval(5)) == 1, "at least 1 minute")
+
+// Reminder limits (quiet hours and a daily cap)
+let limits = MethodsLogic.ReminderLimits(maxPerDay: 3, quietStartHour: 22, quietEndHour: 8)
+let morning = hcal.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 9))!
+let night = hcal.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 23))!
+check(limits.allows(at: morning, alreadyThatDay: 0, calendar: hcal), "can remind in the morning")
+check(!limits.allows(at: night, alreadyThatDay: 0, calendar: hcal), "quiet at 11 PM")
+check(limits.isQuiet(hour: 23) && limits.isQuiet(hour: 7) && !limits.isQuiet(hour: 12), "quiet hours wrap midnight")
+check(!limits.allows(at: morning, alreadyThatDay: 3, calendar: hcal), "daily cap")
+let siesta = MethodsLogic.ReminderLimits(maxPerDay: 3, quietStartHour: 13, quietEndHour: 15)
+check(siesta.isQuiet(hour: 14) && !siesta.isQuiet(hour: 15) && !siesta.isQuiet(hour: 9), "daytime quiet hours")
+check(!MethodsLogic.ReminderLimits(maxPerDay: 3, quietStartHour: 8, quietEndHour: 8).isQuiet(hour: 8), "same start and end means no quiet hours")
+
+// Week starts on Monday
+let weekStart = MethodsLogic.weekStart(for: cnow, calendar: hcal)
+check(hcal.component(.weekday, from: weekStart) == 2, "week starts on Monday: \(weekStart)")
+let sunday = hcal.date(from: DateComponents(year: 2026, month: 12, day: 6, hour: 20))!
+check(hcal.isDate(MethodsLogic.weekStart(for: sunday, calendar: hcal), inSameDayAs: hcal.date(from: DateComponents(year: 2026, month: 11, day: 30))!), "Sunday belongs to the week that began Monday")
+
+// When / I'll
+let whenText = MethodsLogic.intentionText(when: "I sit down after lunch", then: "open the doc")
+check(whenText == "When I sit down after lunch, I'll open the doc", "intention text: \(whenText)")
+let parts = MethodsLogic.intentionParts(whenText)
+check(parts.cue == "I sit down after lunch" && parts.action == "open the doc", "intention parts: \(parts)")
+check(MethodsLogic.intentionText(when: "", then: "") == "", "empty intention")
+check(!whenText.contains("\u{2014}"), "no em dash in intention")
+
+// Habit anchor line
+check(MethodsLogic.scheduleLine(schedule: "Every morning", anchor: "After I make coffee") == "Every morning, after I make coffee", "anchor with After")
+check(MethodsLogic.scheduleLine(schedule: "Every morning", anchor: "I brush my teeth") == "Every morning, after I brush my teeth", "anchor without After")
+check(MethodsLogic.scheduleLine(schedule: "Every day", anchor: "  ") == "Every day", "no anchor")
+
+// Schema 1 backups still import (no methods fields at all)
+let v1JSON = """
+{"schemaVersion":1,"app":"Yapi","appVersion":"1.0","exportedAt":"2026-12-01T05:00:00Z",
+ "folders":[],"people":[],"journal":[],"focusSessions":[],"captures":[],"settings":{},
+ "tasks":[{"id":"\(tid.uuidString)","title":"Cook Maggi","notes":"","rawInput":"cook maggi","createdAt":"2026-12-01T05:00:00Z",
+   "duration":1800,"durationWasStated":false,"completed":false,"remindMe":false,"markedAsHard":false,"returnCount":0,
+   "parsedBy":"rules","userEditedFields":false,"lastTouchedAt":"2026-12-01T05:00:00Z","isResting":false,"peopleIDs":[]}],
+ "habits":[{"id":"\(hid.uuidString)","title":"Eat almonds","rawInput":"every morning eat almonds","createdAt":"2026-12-01T05:00:00Z",
+   "recurrenceJSON":"{}","cron":"","remindersOn":false,"isPaused":false,"doneDays":["2026-12-01"],"skippedDays":[]}]}
+"""
+do {
+    let old = try YapiBackup.decode(Data(v1JSON.utf8))
+    check(old.schemaVersion == 1 && old.tasks.count == 1 && old.habits.count == 1, "schema 1 file reads")
+    check(old.tasks[0].implementationIntention == "" && old.tasks[0].estimatedMinutes == 0, "schema 1 task gets method defaults")
+    check(old.habits[0].anchorBehavior == "" && old.pomodoroSessions.isEmpty && old.weeklyPlans.isEmpty, "schema 1 habit and lists default")
+} catch {
+    check(false, "schema 1 file reads: \(error)")
+}
+
+// Backup round-trip with new fields
+struct Minimal {
+    let taskWithMethods: YapiBackup.TaskDTO
+    let habitWithAnchor: YapiBackup.HabitDTO
+    let pomodoro: YapiBackup.PomodoroDTO
+    let thoughtCheck: YapiBackup.ThoughtCheckDTO
+    let weeklyPlan: YapiBackup.WeeklyPlanDTO
+}
+let testNow = Date()
+let minimal = Minimal(
+    taskWithMethods: YapiBackup.TaskDTO(
+        id: UUID(), title: "Test", notes: "", rawInput: "test", createdAt: testNow,
+        scheduledDate: nil, scheduledTime: nil, duration: 1800, durationWasStated: false,
+        completed: false, remindMe: false, completedAt: nil, markedAsHard: false, returnCount: 0,
+        inferredFolder: nil, parsedBy: "rules", userEditedFields: false, lastTouchedAt: testNow,
+        isResting: false, peopleIDs: [], implementationIntention: "When I open laptop", estimatedMinutes: 25,
+        actualMinutes: 30, estimateRecordedAt: testNow, tinyNextStep: "Open the doc",
+        tinyStepMoodBefore: 2, tinyStepMoodAfter: 4, tinyStepCompletedAt: testNow, stuckMarkedAt: testNow
+    ),
+    habitWithAnchor: YapiBackup.HabitDTO(
+        id: UUID(), title: "Stretch", rawInput: "stretch after coffee", createdAt: testNow,
+        recurrenceJSON: "{\"kind\":\"daily\"}", cron: "", folderName: nil, remindersOn: false,
+        isPaused: false, doneDays: [], skippedDays: [], anchorBehavior: "After I make coffee"
+    ),
+    pomodoro: YapiBackup.PomodoroDTO(
+        id: UUID(), startedAt: testNow, endedAt: testNow.addingTimeInterval(900), plannedDuration: 900,
+        actualDuration: 900, keptGoing: true, completedFullDuration: true, taskTitle: "Test",
+        intention: "Write the intro", checkIn: "Got the first part done"
+    ),
+    thoughtCheck: YapiBackup.ThoughtCheckDTO(
+        id: UUID(), createdAt: testNow, aboutWhat: "Essay", worry: "Won't be perfect",
+        kinderThought: "Can revise", smallestStep: "Open doc"
+    ),
+    weeklyPlan: YapiBackup.WeeklyPlanDTO(
+        id: UUID(), weekStartDate: weekStart, createdAt: testNow,
+        intentions: ["Finish essay", "Call mom", "Exercise 3x"], lastWeekReflection: "Good week"
+    )
+)
+var backup = YapiBackup()
+backup.schemaVersion = 2
+backup.tasks = [minimal.taskWithMethods]
+backup.habits = [minimal.habitWithAnchor]
+backup.pomodoroSessions = [minimal.pomodoro]
+backup.thoughtChecks = [minimal.thoughtCheck]
+backup.weeklyPlans = [minimal.weeklyPlan]
+let encoded = try! backup.encoded()
+let decoded = try! YapiBackup.decode(encoded)
+check(decoded.schemaVersion == 2, "schema version 2")
+check(decoded.tasks.first?.implementationIntention == "When I open laptop", "implementation intention survives")
+check(decoded.tasks.first?.estimatedMinutes == 25 && decoded.tasks.first?.actualMinutes == 30, "estimates survive")
+check(decoded.tasks.first?.tinyNextStep == "Open the doc", "tiny step survives")
+check(decoded.habits.first?.anchorBehavior == "After I make coffee", "anchor survives")
+check(decoded.pomodoroSessions.first?.plannedDuration == 900, "pomodoro survives")
+check(decoded.pomodoroSessions.first?.intention == "Write the intro" && decoded.pomodoroSessions.first?.checkIn == "Got the first part done", "body doubling notes survive")
+check(decoded.thoughtChecks.first?.worry == "Won't be perfect", "thought check survives")
+check(decoded.weeklyPlans.first?.intentions.count == 3, "weekly plan survives: \(decoded.weeklyPlans.first?.intentions ?? [])")
+check(decoded.counts.pomodoros == 1 && decoded.counts.thoughtChecks == 1 && decoded.counts.weeklyPlans == 1, "counts right")
+
+print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
+exit(failures == 0 ? 0 : 1)

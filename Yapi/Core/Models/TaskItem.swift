@@ -1,0 +1,191 @@
+import Foundation
+import SwiftData
+
+/// A captured task.
+///
+/// Named `TaskItem` (not `Task`) on purpose: a SwiftData model called `Task`
+/// shadows Swift Concurrency's `Task`, which breaks every `Task { ... }` in the app.
+@Model
+final class TaskItem {
+    var id: UUID = UUID()
+    var title: String = ""
+    var notes: String = ""
+    /// Exactly what the user typed or said. Never shown as a correction, only kept.
+    var rawInput: String = ""
+    var createdAt: Date = Date()
+
+    /// The day this belongs to (start of day) when only a day is known.
+    var scheduledDate: Date?
+    /// The exact start time, when a time was said or picked.
+    var scheduledTime: Date?
+    /// Expected length in seconds, buffer included. When nobody said a length
+    /// this is a quiet default used only for layout and "now" detection.
+    var duration: TimeInterval = 1800
+    /// True only when the user actually said a length ("for 20 min"). The UI
+    /// shows the duration only then, so a default is never presented as a fact.
+    var durationWasStated: Bool = false
+
+    var completed: Bool = false
+    /// A quiet local reminder, only when he said a clock time, asked to be
+    /// reminded, or picked a time himself. Never for a guessed time.
+    var remindMe: Bool = false
+    var completedAt: Date?
+
+    // Pet reactions + positive "you came back" framing
+    var markedAsHard: Bool = false
+    var returnCount: Int = 0
+
+    // Parsed metadata
+    var inferredFolder: String?
+    @Relationship(deleteRule: .nullify, inverse: \Person.tasks) var people: [Person] = []
+    /// Inverse of FocusSession.task, so deleting a task cleanly detaches its sessions.
+    @Relationship(deleteRule: .nullify, inverse: \FocusSession.task) var focusSessions: [FocusSession] = []
+    /// Which parser produced the current fields: "on-device", "rules" or "you".
+    var parsedBy: String = "rules"
+    /// Set when the user edited the chips in the capture panel, so a later
+    /// background refinement never overwrites their choice.
+    var userEditedFields: Bool = false
+
+    // Return-after-absence ranking
+    var lastTouchedAt: Date = Date()
+
+    /// Old undated tasks quietly rest instead of piling up as "overdue".
+    var isResting: Bool = false
+
+    // MARK: - Evidence-informed methods (helpful habits, not medical treatment)
+    
+    /// Implementation intention (Gollwitzer): "When ___, I'll ___"
+    var implementationIntention: String = ""
+    
+    /// Time estimation practice: estimated minutes when starting
+    var estimatedMinutes: Int = 0
+    var actualMinutes: Int = 0
+    var estimateRecordedAt: Date?
+    
+    /// Behavioral activation: tiny next step under 2 minutes
+    var tinyNextStep: String = ""
+    var tinyStepMoodBefore: Int = 0  // 1-5, 0 means not set
+    var tinyStepMoodAfter: Int = 0
+    var tinyStepCompletedAt: Date?
+    var stuckMarkedAt: Date?  // When user tapped "I'm stuck"
+
+    init(
+        title: String,
+        notes: String = "",
+        rawInput: String = "",
+        scheduledDate: Date? = nil,
+        scheduledTime: Date? = nil,
+        duration: TimeInterval = 1800,
+        inferredFolder: String? = nil
+    ) {
+        self.id = UUID()
+        self.title = title
+        self.notes = notes
+        self.rawInput = rawInput.isEmpty ? title : rawInput
+        self.createdAt = Date()
+        self.scheduledDate = scheduledDate
+        self.scheduledTime = scheduledTime
+        self.duration = duration
+        self.completed = false
+        self.markedAsHard = false
+        self.returnCount = 0
+        self.inferredFolder = inferredFolder
+        self.people = []
+        self.lastTouchedAt = Date()
+        self.isResting = false
+    }
+
+    var hasDeadline: Bool { scheduledDate != nil || scheduledTime != nil }
+
+    /// The day this task lives on, if any.
+    var day: Date? {
+        if let scheduledTime { return Calendar.current.startOfDay(for: scheduledTime) }
+        if let scheduledDate { return Calendar.current.startOfDay(for: scheduledDate) }
+        return nil
+    }
+
+    var endTime: Date? { scheduledTime?.addingTimeInterval(duration) }
+
+    func isOn(day: Date) -> Bool {
+        guard let mine = self.day else { return false }
+        return Calendar.current.isDate(mine, inSameDayAs: day)
+    }
+
+    func touch() { lastTouchedAt = Date() }
+
+    /// One quiet line for rows: his When / I'll plan, else the tiny next step,
+    /// plus a pending time guess. Nil when none of these are set.
+    var methodsCaption: String? {
+        var parts: [String] = []
+        if !implementationIntention.isEmpty {
+            parts.append(implementationIntention)
+        } else if !tinyNextStep.isEmpty && tinyStepCompletedAt == nil {
+            parts.append(Copy.taskTinyStep + ": " + tinyNextStep)
+        }
+        if !completed && estimatedMinutes > 0 && actualMinutes == 0 {
+            parts.append(String(format: Copy.estimateGuessed, estimatedMinutes))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    func incrementReturn() {
+        returnCount += 1
+        touch()
+    }
+
+    func complete() {
+        completed = true
+        completedAt = Date()
+        // Time estimation practice: how long it really took since his guess.
+        if estimatedMinutes > 0, actualMinutes == 0, let guessedAt = estimateRecordedAt {
+            actualMinutes = MethodsLogic.actualMinutes(from: guessedAt, to: completedAt ?? Date())
+        }
+        touch()
+    }
+
+    func reopen() {
+        completed = false
+        completedAt = nil
+        touch()
+    }
+
+    /// Moves the task to tomorrow, keeping the same clock time if it had one.
+    func moveToTomorrow() {
+        let cal = Calendar.current
+        if let time = scheduledTime {
+            let base = max(time, Date())
+            var comps = cal.dateComponents([.hour, .minute], from: time)
+            let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: base)) ?? base
+            comps.year = cal.component(.year, from: tomorrow)
+            comps.month = cal.component(.month, from: tomorrow)
+            comps.day = cal.component(.day, from: tomorrow)
+            scheduledTime = cal.date(from: comps)
+            scheduledDate = scheduledTime.map { cal.startOfDay(for: $0) }
+        } else {
+            scheduledDate = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: Date()))
+        }
+        isResting = false
+        touch()
+    }
+
+    /// Gentle snooze from the menu bar: pushes the start later, never guilt.
+    func snooze(minutes: Int, now: Date = Date()) {
+        let base = max(scheduledTime ?? now, now)
+        let next = base.addingTimeInterval(TimeInterval(minutes * 60))
+        scheduledTime = next
+        scheduledDate = Calendar.current.startOfDay(for: next)
+        isResting = false
+        touch()
+    }
+
+    /// "This evening": today at 6 PM, or in an hour if it is already evening.
+    func moveToThisEvening(now: Date = Date()) {
+        let cal = Calendar.current
+        var target = cal.date(bySettingHour: 18, minute: 0, second: 0, of: now) ?? now
+        if target <= now { target = now.addingTimeInterval(3600) }
+        scheduledTime = target
+        scheduledDate = cal.startOfDay(for: target)
+        isResting = false
+        touch()
+    }
+}

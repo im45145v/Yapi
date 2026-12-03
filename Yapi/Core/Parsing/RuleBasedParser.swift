@@ -1,101 +1,123 @@
 import Foundation
 import NaturalLanguage
 
-class RuleBasedParser: TaskParser {
+/// Always-available parser. No network, no model, instant.
+/// NSDataDetector for dates, whole-word keywords for folders, NLTagger + light
+/// heuristics for people. It is also the deterministic base the on-device model refines.
+final class RuleBasedParser: TaskParser {
     var isAvailable: Bool { true }
-    var parserName: String { "Rule-Based" }
-    
-    private let folders: [Folder]
-    
-    init(folders: [Folder]) {
+    var parserName: String { "Quick rules" }
+
+    private let folders: [FolderSeed]
+
+    init(folders: [FolderSeed] = FolderSeed.all) {
         self.folders = folders
     }
-    
+
     func parse(_ input: String) async throws -> ParsedTaskData {
-        let title = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        
-        // Extract dates using NSDataDetector
-        let (scheduledDate, scheduledTime, duration) = extractDateAndTime(from: input)
-        
-        // Classify into folder based on keywords
-        let inferredFolder = classifyFolder(from: input)
-        
-        // Extract person names using NLTagger
-        let people = extractPersonNames(from: input)
-        
+        parseNow(input)
+    }
+
+    /// Synchronous so the capture panel can show chips on every keystroke.
+    func parseNow(_ input: String, now: Date = Date()) -> ParsedTaskData {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return ParsedTaskData(title: "") }
+
+        var removable: [NSRange] = []
+
+        // 1. Duration first, so "for 2 hours" is never read as "in 2 hours".
+        var duration = TextRules.defaultDuration(for: trimmed)
+        var durationWasStated = false
+        var textForDates = trimmed
+        if let stated = TextRules.statedDuration(in: trimmed) {
+            duration = TextRules.withBuffer(stated.seconds)
+            durationWasStated = true
+            removable.append(stated.range)
+            textForDates = TextRules.removing(stated.range, from: trimmed)
+        }
+
+        // 2. Day and time
+        let when = extractWhen(from: textForDates, now: now)
+        if let range = when.range { removable.append(range) }
+
+        // 3. Folder (nil = unsure = Inbox)
+        let folder = TextRules.classifyFolder(trimmed, folders: folders)
+
+        // 4. People
+        let people = TextRules.uniqueNames(taggedNames(in: trimmed) + TextRules.heuristicNames(in: trimmed), input: trimmed)
+
+        let title = TextRules.cleanTitle(trimmed, removing: removable)
+
+        var confidence = 0.4
+        if folder != nil { confidence += 0.2 }
+        if when.day != nil { confidence += 0.15 }
+
         return ParsedTaskData(
             title: title,
-            notes: "",
-            scheduledDate: scheduledDate,
-            scheduledTime: scheduledTime,
+            scheduledDate: when.day,
+            scheduledTime: when.time,
             duration: duration,
-            inferredFolder: inferredFolder,
-            confidence: inferredFolder != nil ? 0.75 : 0.5,
-            people: people
+            durationWasStated: durationWasStated,
+            inferredFolder: folder,
+            confidence: min(confidence, 0.8),
+            people: people,
+            source: .rules
         )
     }
-    
-    // MARK: - Date & Time Extraction
-    
-    private func extractDateAndTime(from text: String) -> (Date?, Date?, TimeInterval) {
-        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue)
-        let matches = detector?.matches(in: text, range: NSRange(text.startIndex..., in: text))
-        
-        var extractedDate: Date?
-        var extractedTime: Date?
-        var duration: TimeInterval = 1800 // Default 30 minutes
-        
-        if let match = matches?.first, let date = match.date {
-            extractedDate = date
-            extractedTime = date
-            
-            // If duration is mentioned, extract it
-            if let durationMatch = match.duration {
-                duration = durationMatch
-            }
-            
-            // Add buffer (10% of duration, minimum 5 minutes)
-            let buffer = max(duration * 0.1, 300)
-            duration += buffer
-        }
-        
-        return (extractedDate, extractedTime, duration)
+
+    // MARK: - Date & time
+
+    private struct When {
+        var day: Date?
+        var time: Date?
+        var range: NSRange?
     }
-    
-    // MARK: - Folder Classification
-    
-    private func classifyFolder(from text: String) -> String? {
-        let lowercased = text.lowercased()
-        
-        // Check each folder's keywords
-        for folder in folders {
-            for keyword in folder.keywords {
-                if lowercased.contains(keyword.lowercased()) {
-                    return folder.name
-                }
+
+    private func extractWhen(from text: String, now: Date) -> When {
+        let cal = Calendar.current
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue),
+              let match = detector.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              var date = match.date else {
+            // No date found, but "this evening" / "tonight" alone still means today.
+            if let part = TextRules.partOfDay(text), let hour = TextRules.hour(forPartOfDay: part) {
+                let time = cal.date(bySettingHour: hour, minute: 0, second: 0, of: now)
+                return When(day: cal.startOfDay(for: now), time: time, range: nil)
             }
+            return When()
         }
-        
-        // Default to Inbox if uncertain
-        return "Inbox"
+
+        let phrase = TextRules.substring(text, match.range) ?? ""
+        let hasClock = TextRules.hasClockTime(phrase)
+        let part = TextRules.partOfDay(phrase) ?? TextRules.partOfDay(text)
+
+        if !hasClock, let part, let hour = TextRules.hour(forPartOfDay: part) {
+            date = cal.date(bySettingHour: hour, minute: 0, second: 0, of: date) ?? date
+        }
+
+        let hasTime = hasClock || part != nil
+        if hasTime {
+            // "call mom at 5pm" typed at 9 PM almost certainly means tomorrow.
+            if !TextRules.hasDayWords(phrase), date < now.addingTimeInterval(-3600) {
+                date = cal.date(byAdding: .day, value: 1, to: date) ?? date
+            }
+            return When(day: cal.startOfDay(for: date), time: date, range: match.range)
+        }
+        return When(day: cal.startOfDay(for: date), time: nil, range: match.range)
     }
-    
-    // MARK: - Person Name Extraction
-    
-    private func extractPersonNames(from text: String) -> [String] {
+
+    // MARK: - People
+
+    private func taggedNames(in text: String) -> [String] {
         let tagger = NLTagger(tagSchemes: [.nameType])
         tagger.string = text
-        
         var names: [String] = []
-        
-        tagger.enumerateTags(in: text.startIndex..<text.endIndex, unit: .word, scheme: .nameType) { tag, range in
+        let options: NLTagger.Options = [.omitPunctuation, .omitWhitespace, .joinNames]
+        tagger.enumerateTags(in: text.startIndex..<text.endIndex, unit: .word, scheme: .nameType, options: options) { tag, range in
             if tag == .personalName {
-                let name = String(text[range])
-                names.append(name)
+                names.append(String(text[range]))
             }
             return true
         }
-        
         return names
     }
 }

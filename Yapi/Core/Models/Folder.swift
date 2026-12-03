@@ -3,13 +3,13 @@ import SwiftData
 
 @Model
 final class Folder {
-    var id: UUID
-    var name: String
-    var colorHex: String // Hex color for visual coding
-    var iconName: String // SF Symbol name
-    var keywords: [String] // For auto-classification
-    var sortOrder: Int
-    
+    var id: UUID = UUID()
+    var name: String = ""
+    var colorHex: String = "#828282" // Soft, low-saturation colour coding
+    var iconName: String = "tray.fill" // SF Symbol name
+    var keywords: [String] = [] // Whole-word, case-insensitive auto-classification
+    var sortOrder: Int = 0
+
     init(name: String, colorHex: String, iconName: String, keywords: [String] = [], sortOrder: Int = 0) {
         self.id = UUID()
         self.name = name
@@ -18,43 +18,14 @@ final class Folder {
         self.keywords = keywords
         self.sortOrder = sortOrder
     }
-    
-    // Default folders for Ashish
-    static let defaultFolders: [Folder] = [
-        Folder(
-            name: "University",
-            colorHex: "#6B7FD7",
-            iconName: "book.fill",
-            keywords: ["IIM", "class", "BIPA", "DIPL", "marketing", "analytics", "assignment", "exam", "submission", "lecture", "course"],
-            sortOrder: 0
-        ),
-        Folder(
-            name: "Work",
-            colorHex: "#F2994A",
-            iconName: "briefcase.fill",
-            keywords: ["interview", "job", "resume", "PR", "engineering", "MBA project", "career", "application"],
-            sortOrder: 1
-        ),
-        Folder(
-            name: "Friends",
-            colorHex: "#6FCF97",
-            iconName: "person.3.fill",
-            keywords: ["hackathon", "community", "PromptWars", "meetup", "hangout"],
-            sortOrder: 2
-        ),
-        Folder(
-            name: "Relationships",
-            colorHex: "#EB5757",
-            iconName: "heart.fill",
-            keywords: ["Mom", "mother", "sister", "family"],
-            sortOrder: 3
-        ),
-        Folder(
-            name: "Inbox",
-            colorHex: "#828282",
-            iconName: "tray.fill",
-            keywords: [],
-            sortOrder: 99
-        )
-    ]
+
+    static let inboxName = FolderSeed.inboxName
+
+    /// Fresh default folders. A function, not a shared static array, so every
+    /// seed (first launch, after "delete all") inserts brand-new model objects.
+    static func makeDefaults() -> [Folder] {
+        FolderSeed.all.map {
+            Folder(name: $0.name, colorHex: $0.colorHex, iconName: $0.iconName, keywords: $0.keywords, sortOrder: $0.sortOrder)
+        }
+    }
 }

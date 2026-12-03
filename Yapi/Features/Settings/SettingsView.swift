@@ -1,120 +1,214 @@
 import SwiftUI
 import SwiftData
 import ServiceManagement
+import UserNotifications
 
-// Settings view
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
-    @StateObject private var parserService: ParserService
-    @StateObject private var notificationService = NotificationService()
-    
-    @AppStorage("launchAtLogin") private var launchAtLogin = false
-    @State private var showingExportSheet = false
+    @StateObject private var parser = ParserService()
+    @ObservedObject private var notifications = NotificationService.shared
+    @ObservedObject private var tracker = UsageTracker.shared
+
+    @AppStorage(ParserService.onDeviceEnabledKey) private var onDeviceEnabled = true
+    @AppStorage(CompanionService.enabledKey) private var showPet = true
+    @AppStorage(AppDelegate.listenOnHotkeyKey) private var listenOnHotkey = true
+    @AppStorage(SpeechService.languageKey) private var captureLanguage = ""
+    @State private var voiceLanguages: [Locale] = []
+    @State private var languagesLoaded = false
+    @State private var corrections: [SpellingCorrection] = SpellingCorrections.load()
+    @State private var newHeard = ""
+    @State private var newWritten = ""
+    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var showingDeleteAlert = false
     @State private var exportURL: URL?
-    
-    init() {
-        _parserService = StateObject(wrappedValue: ParserService(folders: Folder.defaultFolders))
-    }
-    
+    @State private var message: String?
+
     var body: some View {
         Form {
-            // General
-            Section("General") {
+            Section(Copy.settingsGeneral) {
                 Toggle(Copy.settingsLaunchAtLogin, isOn: $launchAtLogin)
-                    .onChange(of: launchAtLogin) { _, newValue in
-                        setLaunchAtLogin(newValue)
+                    .onChange(of: launchAtLogin) { _, newValue in setLaunchAtLogin(newValue) }
+                LabeledContent(Copy.settingsHotkey, value: Copy.hotkeyDisplay)
+                Toggle(Copy.captureListenSetting, isOn: $listenOnHotkey)
+                Text(Copy.captureListenSettingHelp)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                Toggle(Copy.settingsPet, isOn: $showPet)
+            }
+
+            Section(Copy.settingsNotifications) {
+                if notifications.isAuthorized {
+                    Label(Copy.settingsRemindersOn, systemImage: "bell.badge")
+                } else if notifications.authorizationStatus == .notDetermined {
+                    Button(Copy.settingsEnableReminders) {
+                        Task { await notifications.requestAuthorization() }
                     }
+                } else {
+                    Text(Copy.settingsRemindersOff)
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                }
+                Text(Copy.settingsRemindersHint)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
             }
             
-            // Notifications
-            Section("Notifications") {
-                VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-                    Toggle(Copy.settingsNotifications, isOn: .constant(notificationService.authorizationStatus == .authorized))
-                        .disabled(true)
-                    
-                    if notificationService.authorizationStatus == .notDetermined {
-                        Button("Enable Notifications") {
-                            Task {
-                                try? await notificationService.requestAuthorization()
-                            }
+            GentleRemindersSettingsSection()
+
+            Section(Copy.settingsVoice) {
+                Picker(Copy.settingsVoiceLanguage, selection: $captureLanguage) {
+                    Text(String(format: Copy.settingsVoiceSameAsMac, SpeechService.displayName(Locale.current))).tag("")
+                    ForEach(voiceLanguages, id: \.identifier) { locale in
+                        Text(SpeechService.displayName(locale)).tag(locale.identifier)
+                    }
+                }
+                Text(languagesLoaded && voiceLanguages.isEmpty ? Copy.settingsVoiceNoneOnDevice : Copy.settingsVoiceLanguageHelp)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+            }
+
+            Section(Copy.settingsSpelling) {
+                Text(Copy.settingsSpellingHelp)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                ForEach(corrections) { item in
+                    HStack {
+                        Text(item.heard)
+                            .foregroundStyle(DesignTokens.Colors.textSecondary)
+                            .strikethrough(true, color: DesignTokens.Colors.textTertiary)
+                        Image(systemName: "arrow.right")
+                            .font(.system(size: 10))
+                            .foregroundStyle(DesignTokens.Colors.textTertiary)
+                        Text(item.written)
+                        Spacer()
+                        Button {
+                            corrections.removeAll { $0.id == item.id }
+                            SpellingCorrections.save(corrections)
+                        } label: {
+                            Image(systemName: "minus.circle")
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                        .help(Copy.settingsSpellingRemove)
+                    }
+                }
+                HStack {
+                    TextField(Copy.settingsSpellingHeard, text: $newHeard)
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 10))
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    TextField(Copy.settingsSpellingWritten, text: $newWritten)
+                        .onSubmit(addCorrection)
+                    Button(Copy.settingsSpellingAdd, action: addCorrection)
+                        .disabled(newHeard.trimmingCharacters(in: .whitespaces).isEmpty || newWritten.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+
+            MacCalendarSettingsSection()
+
+            ComposioSettingsSection()
+
+            BackupSettingsSection()
+
+            Section(Copy.settingsParser) {
+                Toggle(Copy.settingsParserOnDevice, isOn: $onDeviceEnabled)
+                    .onChange(of: onDeviceEnabled) { _, _ in parser.refreshStatus() }
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: parser.status.isAvailable ? "sparkles" : "bolt")
+                        .foregroundStyle(parser.status.isAvailable ? DesignTokens.Colors.accent : DesignTokens.Colors.textSecondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(parser.status.message)
+                        Text(String(format: Copy.settingsParserChain, parser.availableParsers.joined(separator: " → ")))
+                            .font(DesignTokens.Typography.caption)
+                            .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    }
+                }
+                Text(Copy.settingsParserNoKey)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                Button(Copy.settingsCheckAgain) { parser.refreshStatus() }
+            }
+
+            Section(Copy.settingsUsageTracking) {
+                Toggle(Copy.settingsUsageToggle, isOn: $tracker.isEnabled)
+                Text(Copy.insightsStores)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+            }
+            
+            Section(Copy.settingsMethods) {
+                Text(Copy.settingsMethodsNote)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Section(Copy.settingsData) {
+                Button(Copy.settingsExportData, action: exportData)
+                if let exportURL {
+                    HStack {
+                        Text(exportURL.lastPathComponent)
+                            .font(DesignTokens.Typography.caption)
+                            .foregroundStyle(DesignTokens.Colors.textSecondary)
+                            .textSelection(.enabled)
+                        Spacer()
+                        Button(Copy.settingsShowInFinder) {
+                            NSWorkspace.shared.activateFileViewerSelecting([exportURL])
                         }
                     }
-                    
-                    Text("Two-step gentle reminders (heads-up, then go-now)")
+                }
+                Button(Copy.settingsDeleteAll, role: .destructive) { showingDeleteAlert = true }
+                if let message {
+                    Text(message)
                         .font(DesignTokens.Typography.caption)
-                        .foregroundColor(DesignTokens.Colors.textSecondary)
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
                 }
             }
-            
-            // Task Parsing
-            Section("Task Parsing") {
-                VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
-                    Text("Current parser: \(parserService.currentParser)")
-                        .font(DesignTokens.Typography.body)
-                        .foregroundColor(DesignTokens.Colors.textPrimary)
-                    
-                    Text("Available: \(parserService.availableParsers.joined(separator: ", "))")
+
+            Section(Copy.settingsAbout) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(Copy.aboutName).font(DesignTokens.Typography.bodyBold)
+                    Text(Copy.aboutLine1)
                         .font(DesignTokens.Typography.caption)
-                        .foregroundColor(DesignTokens.Colors.textSecondary)
-                    
-                    Text("Priority: On-device AI (when available) → Rule-based (always available)")
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    Text(Copy.aboutLine2)
                         .font(DesignTokens.Typography.caption)
-                        .foregroundColor(DesignTokens.Colors.textTertiary)
-                    
-                    // Remote API toggle (optional, off by default)
-                    Toggle("Enable remote API parsing (optional)", isOn: $parserService.useRemoteAPI)
-                    
-                    if parserService.useRemoteAPI {
-                        Text("⚠️ Remote API requires configuration and costs money. Keep off unless needed.")
-                            .font(DesignTokens.Typography.caption)
-                            .foregroundColor(DesignTokens.Colors.warning)
-                    }
-                }
-            }
-            
-            // Data Management
-            Section("Data") {
-                Button(Copy.settingsExportData) {
-                    exportData()
-                }
-                
-                Button(Copy.settingsDeleteAll, role: .destructive) {
-                    showingDeleteAlert = true
-                }
-            }
-            
-            // About
-            Section("About") {
-                VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-                    Text("Yapi - Yet another pal inside")
-                        .font(DesignTokens.Typography.bodyBold)
-                    
-                    Text("An ADHD/neurodivergent-friendly task manager")
-                        .font(DesignTokens.Typography.caption)
-                        .foregroundColor(DesignTokens.Colors.textSecondary)
-                    
-                    Text("Local-first, privacy-focused, calm design")
-                        .font(DesignTokens.Typography.caption)
-                        .foregroundColor(DesignTokens.Colors.textTertiary)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
                 }
             }
         }
         .formStyle(.grouped)
-        .frame(width: 500, height: 600)
-        .alert(Copy.settingsDeleteConfirm, isPresented: $showingDeleteAlert) {
-            Button("Cancel", role: .cancel) {}
-            Button("Delete All", role: .destructive) {
-                deleteAllData()
+        .frame(width: 520, height: 640)
+        .onAppear {
+            parser.refreshStatus()
+            notifications.refresh()
+            corrections = SpellingCorrections.load()
+            // Checking each language takes a moment; keep Settings responsive.
+            Task.detached(priority: .utility) {
+                let found = SpeechService.onDeviceLanguages()
+                await MainActor.run {
+                    voiceLanguages = found
+                    languagesLoaded = true
+                }
             }
         }
-        .sheet(isPresented: $showingExportSheet) {
-            if let url = exportURL {
-                ExportSheetView(url: url)
-            }
+        .alert(Copy.settingsDeleteConfirm, isPresented: $showingDeleteAlert) {
+            Button(Copy.cancel, role: .cancel) {}
+            Button(Copy.settingsDeleteAll, role: .destructive, action: deleteAllData)
+        } message: {
+            Text(Copy.settingsDeleteMessage)
         }
     }
-    
+
+    private func addCorrection() {
+        let heard = newHeard.trimmingCharacters(in: .whitespacesAndNewlines)
+        let written = newWritten.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !heard.isEmpty, !written.isEmpty else { return }
+        SpellingCorrections.add(heard: heard, written: written)
+        corrections = SpellingCorrections.load()
+        newHeard = ""
+        newWritten = ""
+    }
+
     private func setLaunchAtLogin(_ enabled: Bool) {
         do {
             if enabled {
@@ -123,64 +217,382 @@ struct SettingsView: View {
                 try SMAppService.mainApp.unregister()
             }
         } catch {
-            print("Launch at login error: \(error)")
+            message = Copy.settingsLoginItemProblem
+            launchAtLogin = SMAppService.mainApp.status == .enabled
         }
     }
-    
+
     private func exportData() {
-        guard let container = modelContext.container as? ModelContainer else { return }
-        
         do {
-            let url = try PersistenceController.shared.exportAllData(from: container)
-            exportURL = url
-            showingExportSheet = true
+            exportURL = try PersistenceController.shared.exportAllData(from: modelContext.container)
+            message = nil
         } catch {
-            print("Export error: \(error)")
+            message = Copy.errorGeneric
         }
     }
-    
+
     private func deleteAllData() {
-        guard let container = modelContext.container as? ModelContainer else { return }
-        
         do {
-            try PersistenceController.shared.deleteAllData(from: container)
+            try PersistenceController.shared.deleteAllData(from: modelContext.container)
+            UNUserNotificationCenterHelper.removeAll()
+            exportURL = nil
+            message = Copy.settingsDeleted
         } catch {
-            print("Delete error: \(error)")
+            message = Copy.errorGeneric
         }
     }
 }
 
-// Export sheet
-struct ExportSheetView: View {
-    let url: URL
-    @Environment(\.dismiss) private var dismiss
-    
+enum UNUserNotificationCenterHelper {
+    static func removeAll() {
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+    }
+}
+
+
+/// Optional, read-only Mac Calendar (EventKit). Off by default.
+struct MacCalendarSettingsSection: View {
+    @AppStorage(MacCalendarService.enabledKey) private var macCalendarOn = false
+    @ObservedObject private var macCalendar = MacCalendarService.shared
+
     var body: some View {
-        VStack(spacing: DesignTokens.Spacing.lg) {
-            Text("Data Exported")
-                .font(DesignTokens.Typography.title2)
-            
-            Text("Your data has been exported to:")
-                .font(DesignTokens.Typography.body)
-            
-            Text(url.path)
+        Section(Copy.settingsMacCalendar) {
+            Toggle(Copy.settingsMacCalendarToggle, isOn: $macCalendarOn)
+                .onChange(of: macCalendarOn) { _, on in
+                    guard on else { return }
+                    Task { @MainActor in _ = await macCalendar.requestAccess() }
+                }
+            Text(Copy.settingsMacCalendarNote)
                 .font(DesignTokens.Typography.caption)
-                .foregroundColor(DesignTokens.Colors.textSecondary)
-                .textSelection(.enabled)
-                .padding(DesignTokens.Spacing.md)
-                .background(DesignTokens.Colors.surface)
-                .cornerRadius(DesignTokens.CornerRadius.md)
-            
-            Button("Show in Finder") {
-                NSWorkspace.shared.selectFile(url.path, inFileViewerRootedAtPath: url.deletingLastPathComponent().path)
-                dismiss()
-            }
-            
-            Button("Done") {
-                dismiss()
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+            if macCalendarOn {
+                if macCalendar.hasAccess {
+                    Text(Copy.settingsMacCalendarReady)
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.success)
+                } else if macCalendar.status == .denied || macCalendar.status == .restricted {
+                    HStack {
+                        Text(Copy.settingsMacCalendarDenied)
+                            .font(DesignTokens.Typography.caption)
+                            .foregroundStyle(DesignTokens.Colors.textSecondary)
+                        Button(Copy.settingsOpenPrivacy) {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                    }
+                }
             }
         }
-        .padding(DesignTokens.Spacing.xl)
-        .frame(width: 400, height: 300)
+        .onAppear { macCalendar.refresh() }
+    }
+}
+
+
+/// Optional Google Calendar through Composio, and the AI "add to calendar"
+/// helper. Both off by default; Yapi works fully with both off.
+struct ComposioSettingsSection: View {
+    @AppStorage(ComposioCalendarService.enabledKey) private var enabled = false
+    @AppStorage(ComposioCalendarService.assistantKey) private var assistant = false
+    @AppStorage(ComposioCalendarService.showEventsKey) private var showEvents = false
+    @ObservedObject private var composio = ComposioCalendarService.shared
+    @State private var keyField = ""
+
+    var body: some View {
+        Section(Copy.composioSection) {
+            Toggle(Copy.composioToggle, isOn: $enabled)
+                .onChange(of: enabled) { _, _ in composio.settingsChanged() }
+            Text(Copy.composioPrivacy)
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if enabled {
+                if composio.hasKey {
+                    HStack {
+                        Label(Copy.composioKeySaved, systemImage: "key.fill")
+                            .font(DesignTokens.Typography.callout)
+                        Spacer()
+                        Button(Copy.composioRemoveKey) { composio.removeKey() }
+                    }
+                } else {
+                    HStack {
+                        SecureField(Copy.composioKeyPlaceholder, text: $keyField)
+                            .textFieldStyle(.roundedBorder)
+                        Button(Copy.composioSaveKey) {
+                            composio.saveKey(keyField)
+                            keyField = ""
+                        }
+                        .disabled(keyField.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                    Text(Copy.composioKeyNote)
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                }
+
+                HStack(spacing: 8) {
+                    statusLabel
+                    Spacer()
+                    switch composio.state {
+                    case .connected:
+                        Button(Copy.composioDisconnect) { Task { await composio.disconnect() } }
+                    case .connecting:
+                        Button(Copy.composioCancel) { composio.cancelConnect() }
+                    case .notConnected, .problem:
+                        Button(Copy.composioConnect) { composio.connect() }
+                            .disabled(!composio.hasKey)
+                    default:
+                        EmptyView()
+                    }
+                }
+
+                Toggle(Copy.calendarAssistantToggle, isOn: $assistant)
+                Text(Copy.calendarAssistantNote)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Toggle(Copy.composioShowEvents, isOn: $showEvents)
+                    .disabled(!composio.isConnected)
+            }
+        }
+        .onAppear { if enabled { Task { await composio.refresh() } } }
+    }
+
+    @ViewBuilder
+    private var statusLabel: some View {
+        switch composio.state {
+        case .off:
+            EmptyView()
+        case .needsKey:
+            Text(Copy.composioStatusNeedsKey).font(DesignTokens.Typography.caption).foregroundStyle(DesignTokens.Colors.textSecondary)
+        case .notConnected:
+            Text(Copy.composioStatusNotConnected).font(DesignTokens.Typography.caption).foregroundStyle(DesignTokens.Colors.textSecondary)
+        case .connecting:
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text(Copy.composioStatusConnecting).font(DesignTokens.Typography.caption).foregroundStyle(DesignTokens.Colors.textSecondary)
+            }
+        case .connected:
+            Label(Copy.composioStatusConnected, systemImage: "checkmark.circle.fill")
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.success)
+        case .problem(let message):
+            Text(message).font(DesignTokens.Typography.caption).foregroundStyle(DesignTokens.Colors.textSecondary)
+        }
+    }
+}
+
+/// Optional limits for reminders: a few a day, quiet hours. Off by default.
+struct GentleRemindersSettingsSection: View {
+    @ObservedObject private var service = GentleReminderService.shared
+
+    var body: some View {
+        Section(Copy.gentleRemindersTitle) {
+            Toggle(Copy.gentleRemindersToggle, isOn: $service.isEnabled)
+                .onChange(of: service.isEnabled) { _, _ in service.saveSettings() }
+            if service.isEnabled {
+                Stepper(String(format: Copy.gentleRemindersMaxPerDay, service.maxPerDay), value: $service.maxPerDay, in: 1...10)
+                    .onChange(of: service.maxPerDay) { _, _ in service.saveSettings() }
+                HStack {
+                    Text(Copy.gentleRemindersQuietLabel)
+                    Spacer()
+                    Picker("", selection: $service.quietStartHour) {
+                        ForEach(0..<24, id: \.self) { h in Text(Self.hourText(h)).tag(h) }
+                    }
+                    .labelsHidden()
+                    .frame(width: 96)
+                    Text(Copy.gentleRemindersTo)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    Picker("", selection: $service.quietEndHour) {
+                        ForEach(0..<24, id: \.self) { h in Text(Self.hourText(h)).tag(h) }
+                    }
+                    .labelsHidden()
+                    .frame(width: 96)
+                }
+                .onChange(of: service.quietStartHour) { _, _ in service.saveSettings() }
+                .onChange(of: service.quietEndHour) { _, _ in service.saveSettings() }
+            }
+            Text(Copy.gentleRemindersNote)
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    static func hourText(_ hour: Int) -> String {
+        let d = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: Date()) ?? Date()
+        return Format.time(d)
+    }
+}
+
+/// Move Yapi to a new Mac: export one readable file, import it there.
+struct BackupSettingsSection: View {
+    @Environment(\.modelContext) private var modelContext
+    @AppStorage(BackupService.autoExportKey) private var autoExport = false
+    @State private var message: String?
+    @State private var preview: BackupService.Preview?
+    @State private var folderName: String? = BackupService.autoExportFolderName
+    @State private var lastExport: Date? = BackupService.lastAutoExport
+
+    var body: some View {
+        Section(Copy.backupSection) {
+            Text(Copy.backupNote)
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button(Copy.backupExport, action: exportNow)
+                Button(Copy.backupImport, action: chooseImport)
+                Spacer()
+            }
+            if let message {
+                Text(message)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+            }
+            Toggle(Copy.backupAutoToggle, isOn: $autoExport)
+                .onChange(of: autoExport) { _, on in
+                    if on, folderName == nil { chooseFolder() }
+                    if on { BackupService.autoExportIfDue(context: modelContext); lastExport = BackupService.lastAutoExport }
+                }
+            if autoExport {
+                HStack {
+                    Text(folderName.map { String(format: Copy.backupAutoFolder, $0) } ?? Copy.backupAutoNoFolder)
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    Spacer()
+                    Button(Copy.backupChooseFolder, action: chooseFolder)
+                }
+                if let lastExport {
+                    Text(String(format: Copy.backupAutoLast, Format.day(lastExport), Format.time(lastExport)))
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                }
+            }
+        }
+        .sheet(item: Binding(get: { preview.map(PreviewBox.init) }, set: { preview = $0?.preview })) { box in
+            BackupImportSheet(preview: box.preview) { mode in
+                apply(box.preview, mode: mode)
+            } onCancel: {
+                preview = nil
+            }
+        }
+    }
+
+    private struct PreviewBox: Identifiable {
+        let preview: BackupService.Preview
+        var id: URL { preview.url }
+    }
+
+    private func exportNow() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = YapiBackup.fileName()
+        panel.allowedContentTypes = [BackupService.contentType]
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let backup = try BackupService.makeBackup(context: modelContext)
+            try BackupService.write(backup, to: url)
+            let c = backup.counts
+            message = String(format: Copy.backupExported, c.tasks, c.habits, c.journal)
+        } catch {
+            message = Copy.backupFailed
+        }
+    }
+
+    private func chooseImport() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [BackupService.contentType, .json]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            preview = try BackupService.preview(url: url, context: modelContext)
+            message = nil
+        } catch YapiBackup.ReadError.newerVersion {
+            message = Copy.backupNewer
+        } catch {
+            message = Copy.backupUnreadable
+        }
+    }
+
+    private func apply(_ preview: BackupService.Preview, mode: BackupService.Mode) {
+        do {
+            let safety = try BackupService.apply(preview.backup, mode: mode, context: modelContext)
+            message = mode == .replace
+                ? String(format: Copy.backupReplaced, safety?.lastPathComponent ?? "")
+                : String(format: Copy.backupMerged, preview.plan.newTasks, preview.plan.newHabits)
+        } catch {
+            message = Copy.backupFailed
+        }
+        self.preview = nil
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = Copy.backupChooseFolder
+        guard panel.runModal() == .OK, let url = panel.url else {
+            if folderName == nil { autoExport = false }
+            return
+        }
+        do {
+            try BackupService.rememberFolder(url)
+            folderName = url.lastPathComponent
+        } catch {
+            message = Copy.backupFailed
+            autoExport = false
+        }
+    }
+}
+
+/// Counts first, then merge or replace.
+struct BackupImportSheet: View {
+    let preview: BackupService.Preview
+    var onChoose: (BackupService.Mode) -> Void
+    var onCancel: () -> Void
+
+    var body: some View {
+        let c = preview.backup.counts
+        VStack(alignment: .leading, spacing: 12) {
+            Text(Copy.backupImportTitle).font(DesignTokens.Typography.title3)
+            Text(String(format: Copy.backupImportFrom, Format.day(preview.backup.exportedAt), Format.time(preview.backup.exportedAt)))
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
+                row(Copy.backupCountTasks, c.tasks)
+                row(Copy.backupCountHabits, c.habits)
+                row(Copy.backupCountCheckIns, c.checkIns)
+                row(Copy.backupCountJournal, c.journal)
+                row(Copy.backupCountFolders, c.folders)
+                row(Copy.backupCountSettings, c.settings)
+            }
+            Text(String(format: Copy.backupMergeExplain, preview.plan.newTasks, preview.plan.newHabits, preview.plan.skipped))
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(Copy.backupReplaceExplain)
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button(Copy.backupCancel, action: onCancel)
+                Spacer()
+                Button(Copy.backupReplace) { onChoose(.replace) }
+                Button(Copy.backupMerge) { onChoose(.merge) }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(18)
+        .frame(width: 420)
+    }
+
+    private func row(_ label: String, _ n: Int) -> some View {
+        GridRow {
+            Text(label).font(DesignTokens.Typography.callout)
+            Text("\(n)").font(DesignTokens.Typography.callout).monospacedDigit()
+        }
     }
 }

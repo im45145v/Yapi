@@ -1,77 +1,419 @@
 import SwiftUI
 import SwiftData
 
-// Feature 2: Menu bar background app
-// Shows now/next task, quick capture button
-struct MenuBarContentView: View {
-    @Environment(\.modelContext) private var modelContext
-    @EnvironmentObject var appState: AppState
+/// What sits in the menu bar itself: an icon plus the next anchor, short.
+struct MenuBarLabel: View {
     @Environment(\.openWindow) private var openWindow
-    
-    @Query(filter: #Predicate<Task> { !$0.completed && !$0.isResting && $0.scheduledTime != nil },
-           sort: \Task.scheduledTime)
-    private var upcomingTasks: [Task]
-    
+
+    // Icon only. A Label with the word "Yapi" plus @Query was a known first-run
+    // risk, and on a full menu bar the text gets pushed into the hidden extras.
+    // Current / next still shows inside the menu bar window.
     var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
-            // Current/Next task
-            if let nextTask = upcomingTasks.first(where: { ($0.scheduledTime ?? Date()) > Date() }) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(Copy.menuBarNext.replacingOccurrences(of: "%@", with: nextTask.title))
-                        .font(DesignTokens.Typography.bodyBold)
-                        .foregroundColor(DesignTokens.Colors.textPrimary)
-                    
-                    if let scheduledTime = nextTask.scheduledTime {
-                        Text(timeUntil(scheduledTime))
-                            .font(DesignTokens.Typography.caption)
-                            .foregroundColor(DesignTokens.Colors.textSecondary)
-                    }
+        Image(systemName: "circle.hexagongrid")
+            .symbolRenderingMode(.hierarchical)
+            .help(Copy.appName)
+            .onReceive(NotificationCenter.default.publisher(for: .yapiOpenMain)) { note in
+                AppDelegate.shared?.noteMainWindowRequested()
+                if let section = note.object as? MainSection {
+                    AppState.shared.selectedSection = section
                 }
-                .padding(.bottom, DesignTokens.Spacing.sm)
-            } else {
-                Text(Copy.menuBarNoTasks)
-                    .font(DesignTokens.Typography.body)
-                    .foregroundColor(DesignTokens.Colors.textSecondary)
-                    .padding(.bottom, DesignTokens.Spacing.sm)
-            }
-            
-            Divider()
-            
-            // Quick actions
-            Button(Copy.menuBarQuickCapture) {
-                NSApp.sendAction(#selector(AppDelegate.showCapturePanel), to: nil, from: nil)
-            }
-            
-            Button(Copy.menuBarOpenTimeline) {
                 openWindow(id: "main")
                 NSApp.activate(ignoringOtherApps: true)
             }
-            
-            Divider()
-            
-            Button(Copy.menuBarSettings) {
-                NSApp.sendAction(#selector(NSApplication.showSettingsWindow(_:)), to: nil, from: nil)
-            }
-            
-            Button(Copy.menuBarQuit) {
-                NSApplication.shared.terminate(nil)
-            }
-        }
-        .padding(DesignTokens.Spacing.md)
-        .frame(width: 280)
     }
-    
-    private func timeUntil(_ date: Date) -> String {
-        let interval = date.timeIntervalSinceNow
-        let minutes = Int(interval / 60)
-        
-        if minutes < 1 {
-            return "Now"
-        } else if minutes < 60 {
-            return "in \(minutes)m"
-        } else {
-            let hours = minutes / 60
-            return "in \(hours)h \(minutes % 60)m"
+}
+
+/// The compact menu bar window (about 260 pt wide): now/next in one line
+/// each, speak or type a task, and small doors into the main window.
+struct MenuBarContentView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject var appState: AppState
+    @EnvironmentObject var companion: CompanionService
+    @AppStorage(CompanionService.enabledKey) private var showPet = true
+
+    @Query(filter: #Predicate<TaskItem> { !$0.completed && !$0.isResting },
+           sort: \TaskItem.scheduledTime)
+    private var openTasks: [TaskItem]
+
+    @Query(sort: \CaptureRecord.createdAt, order: .reverse)
+    private var captures: [CaptureRecord]
+
+    @Query(sort: \Habit.createdAt) private var habits: [Habit]
+    @ObservedObject private var recent = RecentCapture.shared
+
+    @State private var hoveredAnchor: UUID?
+    @State private var justDone: String?
+    @State private var showMore = false
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            content(now: context.date)
         }
+        .padding(10)
+        .frame(width: 260)
+    }
+
+    /// First untimed task for today (or captured today), so the menu still
+    /// offers one small thing when nothing is timed.
+    private func anyTimeTask(now: Date) -> TaskItem? {
+        let cal = Calendar.current
+        return openTasks
+            .filter { $0.scheduledTime == nil && ($0.isOn(day: now) || ($0.day == nil && cal.isDate($0.createdAt, inSameDayAs: now))) }
+            .sorted { $0.createdAt > $1.createdAt }
+            .first
+    }
+
+    @ViewBuilder
+    private func content(now: Date) -> some View {
+        let ranking = RankingService()
+        let current = ranking.currentTask(in: openTasks, now: now)
+        let next = ranking.nextTask(in: openTasks, now: now)
+
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text(Format.longDay(now))
+                    .font(DesignTokens.Typography.captionBold)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                Spacer()
+                let todayCount = captures.prefix(200).filter { Calendar.current.isDate($0.createdAt, inSameDayAs: now) }.reduce(0) { $0 + $1.taskCount }
+                if todayCount > 0 {
+                    Text(String(format: Copy.menuBarCapturedToday, todayCount))
+                        .font(.system(size: 10, design: .rounded))
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                }
+                if showPet {
+                    Text(companion.currentMood.emoji)
+                        .font(.system(size: 14))
+                        .help(companion.currentMood.message)
+                }
+            }
+
+            if appState.showingReturnCard {
+                Label(Copy.menuBarWelcomeBack, systemImage: "sun.max")
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.accent)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                if let current {
+                    anchorLine(label: Copy.menuBarNowLabel, task: current, now: now, isNow: true)
+                }
+                if let next {
+                    anchorLine(label: Copy.menuBarNextLabel, task: next, now: now, isNow: false)
+                }
+                if current == nil && next == nil, let loose = anyTimeTask(now: now) {
+                    anchorLine(label: Copy.menuBarAnyTimeLabel, task: loose, now: now, isNow: false)
+                }
+                if let justDone {
+                    Label(justDone, systemImage: "checkmark.circle.fill")
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.success)
+                        .transition(.opacity)
+                }
+                if current == nil && next == nil && anyTimeTask(now: now) == nil && justDone == nil {
+                    Text(Copy.menuBarNoTasks)
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(8)
+            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            habitLine(now: now)
+
+            if recent.isFresh(now: now), let entry = recent.entry {
+                MenuRow(title: Copy.menuBarUndoLast, icon: "arrow.uturn.backward") {
+                    recent.undo(context: modelContext)
+                }
+                .help(entry.summary.isEmpty ? Copy.menuBarUndoLastHelp : entry.summary)
+            }
+
+            VStack(spacing: 0) {
+                MenuRow(title: Copy.menuBarSpeak, icon: "waveform", shortcut: Copy.hotkeyDisplay) {
+                    capture(listening: true)
+                }
+                MenuRow(title: Copy.menuBarType, icon: "keyboard") {
+                    capture(listening: false)
+                }
+            }
+
+            HStack(spacing: 4) {
+                SectionDoor(title: Copy.menuBarToday, icon: "sun.horizon") {
+                    appState.viewingDay = nil
+                    open(.today)
+                }
+                SectionDoor(title: Copy.menuBarList, icon: "list.bullet") { open(.list) }
+                SectionDoor(title: Copy.sectionCalendar, icon: "calendar") { open(.calendar) }
+                SectionDoor(title: Copy.menuBarHabits, icon: "repeat") { open(.habits) }
+                SectionDoor(title: Copy.menuBarMore, icon: "ellipsis.circle") {
+                    withAnimation(DesignTokens.Animation.gentle) { showMore.toggle() }
+                }
+            }
+
+            if showMore {
+                HStack(spacing: 4) {
+                    SectionDoor(title: Copy.menuBarFocus, icon: "timer") {
+                        appState.startFocus(on: current ?? next)
+                        open(.focus)
+                    }
+                    SectionDoor(title: Copy.menuBarJournal, icon: "book") { open(.journal) }
+                    SectionDoor(title: Copy.menuBarPatterns, icon: "chart.bar") { open(.patterns) }
+                    SectionDoor(title: Copy.menuBarWeek, icon: "calendar.badge.checkmark") {
+                        appState.showingWeeklyReview = true
+                        open(.patterns)
+                    }
+                }
+                .transition(.opacity)
+            }
+
+            Divider()
+
+            HStack {
+                SettingsLink {
+                    Image(systemName: "gearshape")
+                }
+                .buttonStyle(.plain)
+                .help(Copy.menuBarSettings)
+                .accessibilityLabel(Copy.menuBarSettings)
+                Spacer()
+                Button { NSApplication.shared.terminate(nil) } label: {
+                    Image(systemName: "power")
+                }
+                .buttonStyle(.plain)
+                .help(Copy.menuBarQuit)
+                .accessibilityLabel(Copy.menuBarQuit)
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(DesignTokens.Colors.textSecondary)
+        }
+    }
+
+    /// One line: dot · Now/Next · title · time left / starts in.
+    private func anchorLine(label: String, task: TaskItem, now: Date, isNow: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(DesignTokens.Colors.folder(task.inferredFolder))
+                    .frame(width: 6, height: 6)
+                Text(label)
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .foregroundStyle(DesignTokens.Colors.textTertiary)
+                Text(task.title)
+                    .font(DesignTokens.Typography.callout)
+                    .foregroundStyle(DesignTokens.Colors.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
+                if hoveredAnchor == task.id {
+                    anchorActions(task)
+                } else if let start = task.scheduledTime {
+                    Text(isNow ? String(format: Copy.menuBarLeft, Format.minutes((task.endTime ?? start).timeIntervalSince(now)))
+                               : Format.relative(to: start, now: now))
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(height: 18)
+            .contentShape(Rectangle())
+            .onHover { inside in hoveredAnchor = inside ? task.id : (hoveredAnchor == task.id ? nil : hoveredAnchor) }
+            .help(task.rawInput.isEmpty ? task.title : String(format: Copy.taskYouSaid, task.rawInput))
+            if isNow, let start = task.scheduledTime, let end = task.endTime {
+                // Time made visible: how much of this block is left.
+                let total = max(end.timeIntervalSince(start), 1)
+                let left = max(0, min(1, end.timeIntervalSince(now) / total))
+                ProgressView(value: left)
+                    .progressViewStyle(.linear)
+                    .controlSize(.mini)
+                    .tint(DesignTokens.Colors.accent)
+            }
+        }
+    }
+
+    /// Done and Later, right in the menu bar. No need to open Today.
+    private func anchorActions(_ task: TaskItem) -> some View {
+        HStack(spacing: 2) {
+            Button { complete(task) } label: {
+                Image(systemName: "checkmark.circle")
+                    .foregroundStyle(DesignTokens.Colors.success)
+                    .frame(width: 20, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(Copy.menuBarDone)
+            .accessibilityLabel(Copy.menuBarDone)
+
+            Menu {
+                Button(Copy.menuBarSnooze15) { snooze(task) { $0.snooze(minutes: 15) } }
+                Button(Copy.menuBarSnooze60) { snooze(task) { $0.snooze(minutes: 60) } }
+                Button(Copy.menuBarSnoozeEvening) { snooze(task) { $0.moveToThisEvening() } }
+                Button(Copy.menuBarSnoozeTomorrow) { snooze(task) { $0.moveToTomorrow() } }
+            } label: {
+                Image(systemName: "clock.arrow.circlepath")
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(Copy.menuBarSnooze)
+            .accessibilityLabel(Copy.menuBarSnooze)
+        }
+        .font(.system(size: 12))
+    }
+
+    private func complete(_ task: TaskItem) {
+        task.complete()
+        NotificationService.shared.cancelReminders(for: task)
+        try? modelContext.save()
+        companion.reactToTaskCompletion(task)
+        hoveredAnchor = nil
+        withAnimation(DesignTokens.Animation.gentle) { justDone = Copy.menuBarNiceOne }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            withAnimation(DesignTokens.Animation.gentle) { justDone = nil }
+        }
+    }
+
+    private func snooze(_ task: TaskItem, _ change: (TaskItem) -> Void) {
+        change(task)
+        NotificationService.shared.scheduleReminders(for: task)
+        try? modelContext.save()
+        hoveredAnchor = nil
+    }
+
+    /// One line for today's habits: the next one not yet checked, and how
+    /// many are checked. Says nothing about yesterday.
+    @ViewBuilder
+    private func habitLine(now: Date) -> some View {
+        // Skipped today means resting, so it isn't counted at all.
+        let todays = habits.filter { $0.occurs(on: now) && !$0.isSkipped(on: now) }
+        if !todays.isEmpty {
+            let doneCount = todays.filter { $0.isDone(on: now) }.count
+            let nextHabit = todays
+                .filter { !$0.isDone(on: now) }
+                .sorted { ($0.recurrence.placementHour ?? 99) < ($1.recurrence.placementHour ?? 99) }
+                .first
+            HStack(spacing: 6) {
+                Image(systemName: "repeat")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(DesignTokens.Colors.success)
+                if let nextHabit {
+                    Text(nextHabit.title)
+                        .font(DesignTokens.Typography.caption)
+                        .lineLimit(1)
+                        .help(nextHabit.schedule)
+                } else {
+                    Text(Copy.habitDoneToday)
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                }
+                Spacer(minLength: 4)
+                Text(String(format: Copy.habitsTodayCount, doneCount, todays.count))
+                    .font(.system(size: 10, design: .rounded))
+                    .foregroundStyle(DesignTokens.Colors.textTertiary)
+                if let nextHabit {
+                    Button {
+                        toggleHabit(nextHabit, on: now, context: modelContext, companion: companion)
+                    } label: {
+                        Image(systemName: "circle.dashed")
+                            .font(.system(size: 13))
+                            .foregroundStyle(DesignTokens.Colors.success)
+                    }
+                    .buttonStyle(.plain)
+                    .help(Copy.habitMarkDone)
+                }
+            }
+            .padding(.horizontal, 8)
+            .contextMenu {
+                if let nextHabit {
+                    Button(Copy.habitSkip) {
+                        nextHabit.setSkipped(true, on: now)
+                        try? modelContext.save()
+                        HabitReminderScheduler.shared.refresh()
+                    }
+                }
+            }
+        }
+    }
+
+    private func capture(listening: Bool) {
+        dismiss()
+        AppDelegate.shared?.showCapturePanel(listening: listening)
+    }
+
+    /// The only way the big window opens: an explicit click here (or yapi://open).
+    private func open(_ section: MainSection) {
+        AppDelegate.shared?.noteMainWindowRequested()
+        appState.selectedSection = section
+        openWindow(id: "main")
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+private struct MenuRow: View {
+    let title: String
+    let icon: String
+    var shortcut: String? = nil
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 12))
+                    .frame(width: 16)
+                    .foregroundStyle(DesignTokens.Colors.accent)
+                Text(title)
+                    .foregroundStyle(DesignTokens.Colors.textPrimary)
+                Spacer()
+                if let shortcut {
+                    Text(shortcut)
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                }
+            }
+            .font(DesignTokens.Typography.callout)
+            .padding(.vertical, 4)
+            .padding(.horizontal, 6)
+            .background(hovering ? DesignTokens.Colors.accent.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
+/// Small icon + word button that opens one main-window section.
+private struct SectionDoor: View {
+    let title: String
+    let icon: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                Image(systemName: icon)
+                    .font(.system(size: 12))
+                    .foregroundStyle(DesignTokens.Colors.accent)
+                Text(title)
+                    .font(.system(size: 10, design: .rounded))
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 5)
+            .background(hovering ? DesignTokens.Colors.accent.opacity(0.10) : Color.primary.opacity(0.03),
+                        in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(title)
+        .onHover { hovering = $0 }
     }
 }
