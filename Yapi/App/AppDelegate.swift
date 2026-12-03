@@ -255,6 +255,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ylog("debug preview \(kind) size=\(window.frame.size)")
     }
 
+    static let debugTestMarker = "yapi-debug-test"
+
+    /// Preview panel for one methods sheet. Uses the named task, else his
+    /// most recently touched open task. Pomodoro shows its running state
+    /// without starting or saving a session.
+    @MainActor
+    private func debugShowMethod(_ name: String, title: String?) {
+        debugPreviewWindow?.close()
+        let context = ModelStore.shared.mainContext
+        let open = (try? context.fetch(FetchDescriptor<TaskItem>(
+            predicate: #Predicate { !$0.completed },
+            sortBy: [SortDescriptor(\.lastTouchedAt, order: .reverse)]))) ?? []
+        let task = open.first { $0.title == title } ?? open.first
+        let content: AnyView
+        switch name {
+        case "weekly": content = AnyView(WeeklyReviewView())
+        case "pomodoro-running": content = AnyView(PomodoroView(task: task, previewRunning: true))
+        case "reminders-on":
+            // Shown on in memory only; nothing is saved, and closing the
+            // preview reloads the real (off) setting.
+            GentleReminderService.shared.isEnabled = true
+            content = AnyView(Form { GentleRemindersSettingsSection() }.formStyle(.grouped).frame(width: 520, height: 300))
+        case "reminders":
+            content = AnyView(Form { GentleRemindersSettingsSection() }.formStyle(.grouped).frame(width: 520, height: 300))
+        default:
+            guard let task else { return }
+            let which = TaskMethodSheet(rawValue: name) ?? .intention
+            content = AnyView(TaskMethodSheetView(which: which, task: task))
+        }
+        let root = content
+            .environmentObject(AppState.shared)
+            .environmentObject(CompanionService.shared)
+            .modelContainer(ModelStore.shared)
+            .background(.ultraThickMaterial)
+        let hosting = NSHostingView(rootView: root)
+        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: hosting.fittingSize), styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.title = "Yapi method preview"
+        panel.contentView = hosting
+        panel.isReleasedWhenClosed = false
+        panel.center()
+        panel.orderFrontRegardless()
+        debugPreviewWindow = panel
+        ylog("debug method \(name) size=\(panel.frame.size)")
+    }
+
     /// Renders just the Mac Calendar settings section (the part of Settings
     /// that sits below the fold) to a PNG in the app's temp folder.
     private func debugRenderSettings() {
@@ -524,6 +569,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 openMainWindow(section: .list)
             case "habits":
                 openMainWindow(section: .habits)
+            case "weekly-review", "week":
+                openMainWindow(section: .patterns)
+                AppState.shared.showingWeeklyReview = true
             #if DEBUG
             // Debug builds only: feed keys to the bar in-process, so typing and
             // Esc can be checked without Accessibility permission for a tool.
@@ -566,6 +614,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case "debug-close-preview":
                 debugPreviewWindow?.close()
                 debugPreviewWindow = nil
+                MainActor.assumeIsolated { GentleReminderService.shared.loadSettings() }
+            case "debug-method":
+                // Shows one methods sheet for a task in a preview panel. Nothing
+                // is saved unless a button in it is clicked.
+                let name = Self.query(url, "name") ?? "intention"
+                MainActor.assumeIsolated { debugShowMethod(name, title: Self.query(url, "task")) }
+            case "debug-test-task":
+                // A clearly named test task with a When / I'll plan and a guess.
+                MainActor.assumeIsolated {
+                    let context = ModelStore.shared.mainContext
+                    let task = TaskItem(title: "Yapi test: draft the intro", rawInput: Self.debugTestMarker, scheduledDate: Calendar.current.startOfDay(for: Date()))
+                    task.implementationIntention = MethodsLogic.intentionText(when: "I sit down after lunch", then: "open the doc and write one line")
+                    task.estimatedMinutes = 20
+                    task.estimateRecordedAt = Date()
+                    context.insert(task)
+                    try? context.save()
+                    ylog("debug test task added")
+                }
+            case "debug-delete-test-tasks":
+                MainActor.assumeIsolated {
+                    let context = ModelStore.shared.mainContext
+                    let marker = Self.debugTestMarker
+                    let tasks = (try? context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.rawInput == marker }))) ?? []
+                    for t in tasks { context.delete(t) }
+                    try? context.save()
+                    ylog("debug test tasks deleted \(tasks.count)")
+                }
+            case "debug-close-main":
+                for w in NSApp.windows where Self.isMainWindow(w) { w.close() }
             case "debug-state":
                 ylog("debug-state panelVisible=\(capturePanel?.isVisible == true) key=\(capturePanel?.isKeyWindow == true) active=\(NSApp.isActive) frame=\(capturePanel?.frame ?? .zero) firstResponder=\(String(describing: capturePanel?.firstResponder.map { type(of: $0) }))")
             #endif

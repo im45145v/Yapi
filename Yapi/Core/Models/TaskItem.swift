@@ -52,6 +52,23 @@ final class TaskItem {
     /// Old undated tasks quietly rest instead of piling up as "overdue".
     var isResting: Bool = false
 
+    // MARK: - Evidence-informed methods (helpful habits, not medical treatment)
+    
+    /// Implementation intention (Gollwitzer): "When ___, I'll ___"
+    var implementationIntention: String = ""
+    
+    /// Time estimation practice: estimated minutes when starting
+    var estimatedMinutes: Int = 0
+    var actualMinutes: Int = 0
+    var estimateRecordedAt: Date?
+    
+    /// Behavioral activation: tiny next step under 2 minutes
+    var tinyNextStep: String = ""
+    var tinyStepMoodBefore: Int = 0  // 1-5, 0 means not set
+    var tinyStepMoodAfter: Int = 0
+    var tinyStepCompletedAt: Date?
+    var stuckMarkedAt: Date?  // When user tapped "I'm stuck"
+
     init(
         title: String,
         notes: String = "",
@@ -96,6 +113,21 @@ final class TaskItem {
 
     func touch() { lastTouchedAt = Date() }
 
+    /// One quiet line for rows: his When / I'll plan, else the tiny next step,
+    /// plus a pending time guess. Nil when none of these are set.
+    var methodsCaption: String? {
+        var parts: [String] = []
+        if !implementationIntention.isEmpty {
+            parts.append(implementationIntention)
+        } else if !tinyNextStep.isEmpty && tinyStepCompletedAt == nil {
+            parts.append(Copy.taskTinyStep + ": " + tinyNextStep)
+        }
+        if !completed && estimatedMinutes > 0 && actualMinutes == 0 {
+            parts.append(String(format: Copy.estimateGuessed, estimatedMinutes))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     func incrementReturn() {
         returnCount += 1
         touch()
@@ -104,6 +136,10 @@ final class TaskItem {
     func complete() {
         completed = true
         completedAt = Date()
+        // Time estimation practice: how long it really took since his guess.
+        if estimatedMinutes > 0, actualMinutes == 0, let guessedAt = estimateRecordedAt {
+            actualMinutes = MethodsLogic.actualMinutes(from: guessedAt, to: completedAt ?? Date())
+        }
         touch()
     }
 

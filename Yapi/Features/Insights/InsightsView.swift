@@ -7,6 +7,7 @@ import Charts
 /// time went, and focus time given. No scores, no "wasted", no comparisons.
 struct InsightsView: View {
     @Environment(\.modelContext) private var modelContext
+    @EnvironmentObject var appState: AppState
     @ObservedObject private var tracker = UsageTracker.shared
 
     @Query(sort: \FocusSession.startTime, order: .reverse) private var sessions: [FocusSession]
@@ -24,6 +25,7 @@ struct InsightsView: View {
                 if tracker.isEnabled {
                     controls
                     capturesCard
+                    methodsCards
                     if let report, !report.isEmpty {
                         observations(report)
                         rhythmChart(report)
@@ -35,6 +37,7 @@ struct InsightsView: View {
                     focusOnlyCard
                     privacyFooter
                 } else {
+                    methodsCards
                     optInCard
                     focusOnlyCard
                 }
@@ -294,6 +297,26 @@ struct InsightsView: View {
             }
             .font(DesignTokens.Typography.body)
             .glassCard(padding: DesignTokens.Spacing.lg)
+        }
+    }
+
+    /// Time guesses vs real time, and the weekly review door. Local only.
+    private var methodsCards: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.lg) {
+            TimeEstimationInsightView()
+            HStack(spacing: DesignTokens.Spacing.md) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Copy.weeklyReviewTitle)
+                        .font(DesignTokens.Typography.bodyBold)
+                    Text(Copy.weeklyReviewHelp)
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                }
+                Spacer()
+                Button(Copy.weeklyReviewOpen) { appState.showingWeeklyReview = true }
+                    .buttonStyle(SoftButtonStyle())
+            }
+            .glassCard()
         }
     }
 

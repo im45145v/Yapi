@@ -30,7 +30,8 @@ final class PersistenceController {
                 "cron": habit.cron,
                 "recurrence": habit.recurrenceJSON,
                 "remindersOn": habit.remindersOn,
-                "doneDays": habit.doneDaysRaw
+                "doneDays": habit.doneDaysRaw,
+                "anchor": habit.anchorBehavior
             ]
         }
         export["captures"] = try context.fetch(FetchDescriptor<CaptureRecord>()).map { record -> [String: Any] in
@@ -44,6 +45,35 @@ final class PersistenceController {
             ]
         }
         export["spellingCorrections"] = SpellingCorrections.load().map { ["heard": $0.heard, "written": $0.written] }
+        export["pomodoroSessions"] = try context.fetch(FetchDescriptor<PomodoroSession>()).map { session -> [String: Any] in
+            var dict: [String: Any] = [
+                "startedAt": iso.string(from: session.startedAt),
+                "plannedMinutes": session.plannedDuration / 60,
+                "actualMinutes": session.actualDuration / 60,
+                "keptGoing": session.keptGoing,
+                "completedFull": session.completedFullDuration
+            ]
+            if let ended = session.endedAt { dict["endedAt"] = iso.string(from: ended) }
+            if !session.taskTitle.isEmpty { dict["task"] = session.taskTitle }
+            return dict
+        }
+        export["thoughtChecks"] = try context.fetch(FetchDescriptor<ThoughtCheckEntry>()).map { entry -> [String: Any] in
+            [
+                "createdAt": iso.string(from: entry.createdAt),
+                "about": entry.aboutWhat,
+                "worry": entry.worry,
+                "kinder": entry.kinderThought,
+                "smallestStep": entry.smallestStep
+            ]
+        }
+        export["weeklyPlans"] = try context.fetch(FetchDescriptor<WeeklyPlan>()).map { plan -> [String: Any] in
+            [
+                "weekStart": iso.string(from: plan.weekStartDate),
+                "createdAt": iso.string(from: plan.createdAt),
+                "intentions": plan.intentions,
+                "reflection": plan.lastWeekReflection
+            ]
+        }
 
         let json = try JSONSerialization.data(withJSONObject: export, options: [.prettyPrinted, .sortedKeys])
         let stamp = DateFormatter()
@@ -69,6 +99,9 @@ final class PersistenceController {
         try context.delete(model: UsageSample.self)
         try context.delete(model: CaptureRecord.self)
         try context.delete(model: Habit.self)
+        try context.delete(model: PomodoroSession.self)
+        try context.delete(model: ThoughtCheckEntry.self)
+        try context.delete(model: WeeklyPlan.self)
         try context.delete(model: Folder.self)
         try context.save()
         JournalStorage.deleteAllAudio()
@@ -108,6 +141,10 @@ final class PersistenceController {
         if let d = task.scheduledDate { dict["scheduledDate"] = iso.string(from: d) }
         if let t = task.scheduledTime { dict["scheduledTime"] = iso.string(from: t) }
         if let c = task.completedAt { dict["completedAt"] = iso.string(from: c) }
+        if !task.implementationIntention.isEmpty { dict["when"] = task.implementationIntention }
+        if task.estimatedMinutes > 0 { dict["estimatedMinutes"] = task.estimatedMinutes }
+        if task.actualMinutes > 0 { dict["actualMinutes"] = task.actualMinutes }
+        if !task.tinyNextStep.isEmpty { dict["tinyStep"] = task.tinyNextStep }
         return dict
     }
 

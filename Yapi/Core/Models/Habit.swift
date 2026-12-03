@@ -28,6 +28,9 @@ final class Habit {
     /// Days he chose to skip ("skip almonds today"). Calm, not a miss: a
     /// skipped day just rests. Same "yyyy-MM-dd" keys.
     var skippedDaysRaw: String = ""
+    
+    /// Habit stacking (Tiny Habits): anchor behavior
+    var anchorBehavior: String = ""
 
     init(title: String, rawInput: String, recurrence: Recurrence, folderName: String? = nil) {
         self.id = UUID()
@@ -55,6 +58,9 @@ final class Habit {
     }
 
     var schedule: String { recurrence.describe() }
+
+    /// Schedule plus the habit-stacking anchor: "Every morning, after I make coffee".
+    var scheduleLine: String { MethodsLogic.scheduleLine(schedule: schedule, anchor: anchorBehavior) }
 
     func occurs(on day: Date) -> Bool { !isPaused && recurrence.occurs(on: day) }
 

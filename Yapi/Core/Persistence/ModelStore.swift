@@ -13,7 +13,10 @@ enum ModelStore {
         FocusSession.self,
         UsageSample.self,
         CaptureRecord.self,
-        Habit.self
+        Habit.self,
+        PomodoroSession.self,
+        ThoughtCheckEntry.self,
+        WeeklyPlan.self
     ])
 
     static let shared: ModelContainer = {

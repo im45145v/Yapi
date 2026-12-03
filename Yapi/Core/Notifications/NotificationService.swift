@@ -63,7 +63,25 @@ final class NotificationService: ObservableObject {
     private func add(id: String, content: UNMutableNotificationContent, at date: Date) {
         let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
         let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
-        center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
+        let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
+        // Optional limits (Settings > Gentle reminders): skip quiet hours and
+        // keep to a few a day. Off by default: then every reminder he asked for is added.
+        guard let limits = GentleReminderService.currentLimits() else {
+            center.add(request)
+            return
+        }
+        let center = self.center
+        center.getPendingNotificationRequests { pending in
+            let cal = Calendar.current
+            let sameDay = pending.filter { req in
+                guard req.identifier.hasPrefix("headsup-") || req.identifier.hasPrefix("gonow-"),
+                      let t = (req.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() else { return false }
+                return cal.isDate(t, inSameDayAs: date)
+            }.count
+            if limits.allows(at: date, alreadyThatDay: sameDay, calendar: cal) {
+                center.add(request)
+            }
+        }
     }
 
     /// The action, not the event ("Time to leave", not "Dentist").

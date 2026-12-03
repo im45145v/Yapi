@@ -51,6 +51,8 @@ struct SettingsView: View {
                     .font(DesignTokens.Typography.caption)
                     .foregroundStyle(DesignTokens.Colors.textSecondary)
             }
+            
+            GentleRemindersSettingsSection()
 
             Section(Copy.settingsVoice) {
                 Picker(Copy.settingsVoiceLanguage, selection: $captureLanguage) {
@@ -131,6 +133,13 @@ struct SettingsView: View {
                 Text(Copy.insightsStores)
                     .font(DesignTokens.Typography.caption)
                     .foregroundStyle(DesignTokens.Colors.textSecondary)
+            }
+            
+            Section(Copy.settingsMethods) {
+                Text(Copy.settingsMethodsNote)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Section(Copy.settingsData) {
@@ -370,6 +379,49 @@ struct ComposioSettingsSection: View {
         case .problem(let message):
             Text(message).font(DesignTokens.Typography.caption).foregroundStyle(DesignTokens.Colors.textSecondary)
         }
+    }
+}
+
+/// Optional limits for reminders: a few a day, quiet hours. Off by default.
+struct GentleRemindersSettingsSection: View {
+    @ObservedObject private var service = GentleReminderService.shared
+
+    var body: some View {
+        Section(Copy.gentleRemindersTitle) {
+            Toggle(Copy.gentleRemindersToggle, isOn: $service.isEnabled)
+                .onChange(of: service.isEnabled) { _, _ in service.saveSettings() }
+            if service.isEnabled {
+                Stepper(String(format: Copy.gentleRemindersMaxPerDay, service.maxPerDay), value: $service.maxPerDay, in: 1...10)
+                    .onChange(of: service.maxPerDay) { _, _ in service.saveSettings() }
+                HStack {
+                    Text(Copy.gentleRemindersQuietLabel)
+                    Spacer()
+                    Picker("", selection: $service.quietStartHour) {
+                        ForEach(0..<24, id: \.self) { h in Text(Self.hourText(h)).tag(h) }
+                    }
+                    .labelsHidden()
+                    .frame(width: 96)
+                    Text(Copy.gentleRemindersTo)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    Picker("", selection: $service.quietEndHour) {
+                        ForEach(0..<24, id: \.self) { h in Text(Self.hourText(h)).tag(h) }
+                    }
+                    .labelsHidden()
+                    .frame(width: 96)
+                }
+                .onChange(of: service.quietStartHour) { _, _ in service.saveSettings() }
+                .onChange(of: service.quietEndHour) { _, _ in service.saveSettings() }
+            }
+            Text(Copy.gentleRemindersNote)
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    static func hourText(_ hour: Int) -> String {
+        let d = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: Date()) ?? Date()
+        return Format.time(d)
     }
 }
 

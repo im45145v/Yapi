@@ -17,6 +17,7 @@ struct FocusView: View {
     @State private var selectedDuration: TimeInterval = 25 * 60
     @State private var selectedTaskID: UUID?
     @State private var summary: FocusSession?
+    @State private var showingFlexibleTimer = false
 
     private var selectedTask: TaskItem? {
         openTasks.first { $0.id == selectedTaskID }
@@ -38,6 +39,9 @@ struct FocusView: View {
             .padding(DesignTokens.Spacing.xl)
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
+        }
+        .sheet(isPresented: $showingFlexibleTimer) {
+            PomodoroView(task: selectedTask)
         }
         .onAppear(perform: syncSelection)
         .onChange(of: appState.focusTaskID) { _, _ in syncSelection() }
@@ -94,6 +98,10 @@ struct FocusView: View {
             Button(Copy.focusBegin, action: startSession)
                 .buttonStyle(PrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
+
+            // Shorter, looser timer with a body double and a check-in.
+            Button(Copy.pomodoroOpen) { showingFlexibleTimer = true }
+                .buttonStyle(SoftButtonStyle())
         }
     }
 

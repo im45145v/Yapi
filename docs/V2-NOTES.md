@@ -439,6 +439,54 @@ Written with the Mac offline: only `swiftc -parse` on every file and LogicChecks
   permission prompt; whether the sandbox entitlement is enough for EventKit.
 
 
+## Evidence-informed methods (3 Dec 2026, branch yapi-v2-methods)
+
+**Written on a Linux box without Xcode.** SwiftData schema changes are
+additive (defaults on all new fields) for lightweight migration. Logic tests
+pass in LogicChecks. No Mac compilation yet.
+
+Ten evidence-based features, framed as helpful habits (not medical treatment):
+
+1. **Implementation intentions** (Gollwitzer): optional "When ___, I'll ___"
+   field on tasks, shown on task rows and in Today.
+2. **Behavioral activation (tiny next step)**: when stuck or task open a while,
+   suggest/write one step under 2 minutes; optional 1-5 mood before/after.
+3. **Time estimation practice**: optional estimate when starting; Yapi times it;
+   gentle weekly "your guesses vs actual" insight (no red, no scores).
+4. **Body doubling**: focus session where the pet works beside you, with
+   optional start intention and end check-in.
+5. **CBT thought check**: procrastination prompt (worry, kinder version,
+   smallest step) saved to Journal.
+6. **Flexible pomodoro**: 10/15/25 min; at end offer "keep going" (hyperfocus
+   friendly) or "take a break".
+7. **Habit stacking** (Tiny Habits): habits can have "After I ___" anchor.
+8. **Launch at login** via SMAppService (off by default).
+9. **Gentle reminders** via UserNotifications: opt-in, action-worded, max a few
+   per day, quiet hours (10 PM – 8 AM default).
+10. **Weekly review** (5 min): pick 3 things for the week, no guilt list of
+    misses.
+
+New models: `PomodoroSession`, `ThoughtCheckEntry`, `WeeklyPlan`.
+Extended `TaskItem`: `implementationIntention`, `estimatedMinutes`, `actualMinutes`,
+`estimateRecordedAt`, `tinyNextStep`, `tinyStepMoodBefore`, `tinyStepMoodAfter`,
+`tinyStepCompletedAt`, `stuckMarkedAt`.
+Extended `Habit`: `anchorBehavior`.
+
+Services: `TimeEstimationTracker`, `GentleReminderService`, `WeeklyReviewService`.
+Backup schema bumped to v2; older backups still import.
+Logic tests: estimation stats, reminder throttling, weekly review date math,
+backup round trip.
+Doc: `docs/METHODS.md` with plain-language research citations.
+
+Hard rules: bar stays compact; main window never opens by itself; no streaks,
+shame, or "overdue"; pet never decays; never start the mic; capture never sends
+email; no launchd/sudo; no network calls for these features; all settings off
+by default where they cause notifications or login items; SwiftData changes
+additive/lightweight-migration safe.
+
+**Not verified**: UI views (not built yet), Settings integration, Today/task
+context menu, actual Mac compilation.
+
 ## 3 Dec 2026: optional Google Calendar (Composio), calendar helper, backup
 
 - **All optional, all off by default.** With the toggles off Yapi behaves

@@ -45,6 +45,9 @@ struct MainView: View {
         .sheet(isPresented: $appState.creatingHabit) {
             HabitEditorSheet(habit: nil)
         }
+        .sheet(isPresented: $appState.showingWeeklyReview) {
+            WeeklyReviewView()
+        }
     }
 
     @ViewBuilder
