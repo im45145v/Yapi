@@ -10,14 +10,14 @@ import Foundation
 /// per-Mac data such as folder bookmarks or Composio account ids.
 /// Journal audio files are not inside the JSON; only their file names are.
 struct YapiBackup: Codable, Equatable {
-    static let currentSchemaVersion = 1
+    static let currentSchemaVersion = 2  // Bumped for evidence-informed methods
     static let fileExtension = "yapibackup"
 
     var schemaVersion: Int = YapiBackup.currentSchemaVersion
     var app: String = "Yapi"
     var appVersion: String = ""
     var exportedAt: Date = Date()
-
+    
     var folders: [FolderDTO] = []
     var people: [PersonDTO] = []
     var tasks: [TaskDTO] = []
@@ -25,6 +25,9 @@ struct YapiBackup: Codable, Equatable {
     var journal: [JournalDTO] = []
     var focusSessions: [FocusDTO] = []
     var captures: [CaptureDTO] = []
+    var pomodoroSessions: [PomodoroDTO] = []
+    var thoughtChecks: [ThoughtCheckDTO] = []
+    var weeklyPlans: [WeeklyPlanDTO] = []
     var settings: [String: SettingValue] = [:]
 
     struct FolderDTO: Codable, Equatable {
@@ -64,6 +67,15 @@ struct YapiBackup: Codable, Equatable {
         var lastTouchedAt: Date
         var isResting: Bool
         var peopleIDs: [UUID]
+        var implementationIntention: String
+        var estimatedMinutes: Int
+        var actualMinutes: Int
+        var estimateRecordedAt: Date?
+        var tinyNextStep: String
+        var tinyStepMoodBefore: Int
+        var tinyStepMoodAfter: Int
+        var tinyStepCompletedAt: Date?
+        var stuckMarkedAt: Date?
     }
 
     struct HabitDTO: Codable, Equatable {
@@ -79,6 +91,7 @@ struct YapiBackup: Codable, Equatable {
         /// Check-ins: "2026-12-03" day keys.
         var doneDays: [String]
         var skippedDays: [String]
+        var anchorBehavior: String
     }
 
     struct JournalDTO: Codable, Equatable {
@@ -110,6 +123,34 @@ struct YapiBackup: Codable, Equatable {
         var spoken: Bool
         var languageCode: String
         var taskIDs: [UUID]
+    }
+    
+    struct PomodoroDTO: Codable, Equatable {
+        var id: UUID
+        var startedAt: Date
+        var endedAt: Date?
+        var plannedDuration: Int
+        var actualDuration: Int
+        var keptGoing: Bool
+        var completedFullDuration: Bool
+        var taskTitle: String
+    }
+    
+    struct ThoughtCheckDTO: Codable, Equatable {
+        var id: UUID
+        var createdAt: Date
+        var aboutWhat: String
+        var worry: String
+        var kinderThought: String
+        var smallestStep: String
+    }
+    
+    struct WeeklyPlanDTO: Codable, Equatable {
+        var id: UUID
+        var weekStartDate: Date
+        var createdAt: Date
+        var intentions: [String]
+        var lastWeekReflection: String
     }
 
     /// Plain settings values only.
@@ -227,7 +268,7 @@ struct YapiBackup: Codable, Equatable {
     // MARK: - Counts and merge plan
 
     struct Counts: Equatable {
-        var tasks = 0, habits = 0, checkIns = 0, journal = 0, folders = 0, people = 0, focus = 0, captures = 0, settings = 0
+        var tasks = 0, habits = 0, checkIns = 0, journal = 0, folders = 0, people = 0, focus = 0, captures = 0, pomodoros = 0, thoughtChecks = 0, weeklyPlans = 0, settings = 0
     }
 
     var counts: Counts {
@@ -240,6 +281,9 @@ struct YapiBackup: Codable, Equatable {
             people: people.count,
             focus: focusSessions.count,
             captures: captures.count,
+            pomodoros: pomodoroSessions.count,
+            thoughtChecks: thoughtChecks.count,
+            weeklyPlans: weeklyPlans.count,
             settings: settings.count
         )
     }

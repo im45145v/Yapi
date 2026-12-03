@@ -28,6 +28,9 @@ final class Habit {
     /// Days he chose to skip ("skip almonds today"). Calm, not a miss: a
     /// skipped day just rests. Same "yyyy-MM-dd" keys.
     var skippedDaysRaw: String = ""
+    
+    /// Habit stacking (Tiny Habits): anchor behavior
+    var anchorBehavior: String = ""
 
     init(title: String, rawInput: String, recurrence: Recurrence, folderName: String? = nil) {
         self.id = UUID()

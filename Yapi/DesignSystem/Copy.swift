@@ -484,6 +484,103 @@ extension Copy {
     static let macCalendarRange = "%@ to %@, %@"
 }
 
+// MARK: - Evidence-informed methods (helpful habits, not medical treatment)
+
+extension Copy {
+    // Implementation intentions (Gollwitzer)
+    static let implementationIntentionLabel = "When I ___"
+    static let implementationIntentionPlaceholder = "When I open my laptop, I'll…"
+    static let implementationIntentionHelp = "An 'if-then' plan. Research shows it helps you follow through."
+    
+    // Behavioral activation: tiny next step
+    static let tinyStepTitle = "Feeling stuck?"
+    static let tinyStepPrompt = "What's one step under 2 minutes?"
+    static let tinyStepPlaceholder = "Open the doc"
+    static let tinyStepMoodBefore = "How's it feel right now? (1-5)"
+    static let tinyStepMoodAfter = "How about now? (1-5)"
+    static let tinyStepComplete = "Done that tiny step"
+    static let tinyStepHelp = "Sometimes the tiniest step gets things moving. That's enough."
+    static let taskStuck = "I'm stuck"
+    static let taskTinyStep = "Tiny step"
+    
+    // Time estimation practice
+    static let estimateTitle = "Time estimation practice"
+    static let estimatePrompt = "How long do you think this will take?"
+    static let estimateMinutes = "%d minutes"
+    static let estimateStarted = "Started. Yapi is timing."
+    static let estimateCompleted = "Your guess: %dm. Actual: %dm."
+    static let estimateInsightTitle = "Your guesses vs actual"
+    static let estimateInsightNone = "No estimates recorded yet. Try guessing how long something will take, then see!"
+    static let estimateInsightSummary = "You've made %d guesses. Your guesses tend to be %@."
+    static let estimateInsightQuicker = "quicker than it really takes"
+    static let estimateInsightClose = "pretty close"
+    static let estimateInsightLonger = "longer than it really takes"
+    static let estimateInsightNote = "This is practice, not a test. You're learning your own rhythm."
+    
+    // Body doubling enhancements
+    static let bodyDoublingTitle = "Work together?"
+    static let bodyDoublingIntentionPrompt = "What will you work on?"
+    static let bodyDoublingIntentionPlaceholder = "I'll start by opening the file"
+    static let bodyDoublingCheckin = "How did it go?"
+    static let bodyDoublingCheckinPlaceholder = "I got the first part done"
+    static let bodyDoublingPetWorking = "Working beside you"
+    
+    // CBT thought check
+    static let thoughtCheckTitle = "Thought check"
+    static let thoughtCheckPrompt = "Quick check-in about putting this off"
+    static let thoughtCheckWorry = "What's the worry?"
+    static let thoughtCheckWorryPlaceholder = "It has to be perfect"
+    static let thoughtCheckKinder = "What's a kinder version?"
+    static let thoughtCheckKinderPlaceholder = "I can try it and adjust"
+    static let thoughtCheckSmallest = "Smallest step you could take?"
+    static let thoughtCheckSmallestPlaceholder = "Open the doc and read one sentence"
+    static let thoughtCheckSaved = "Saved to Journal"
+    static let thoughtCheckHelp = "These questions are from cognitive therapy. They often help."
+    
+    // Flexible pomodoro
+    static let pomodoroTitle = "Focus timer"
+    static let pomodoroChooseLength = "How long?"
+    static let pomodoro10 = "10 minutes"
+    static let pomodoro15 = "15 minutes"
+    static let pomodoro25 = "25 minutes"
+    static let pomodoroCustom = "Custom"
+    static let pomodoroStart = "Start timer"
+    static let pomodoroRunning = "%d:%02d left"
+    static let pomodoroTimeUp = "Time's up!"
+    static let pomodoroKeepGoing = "Keep going"
+    static let pomodoroTakeBreak = "Take a break"
+    static let pomodoroNote = "No rigid rules. If you're in flow, keep going."
+    
+    // Habit stacking
+    static let habitAnchorLabel = "After I…"
+    static let habitAnchorPlaceholder = "After I make coffee"
+    static let habitAnchorHelp = "Stacking a new habit after something you already do helps it stick."
+    
+    // Gentle reminders
+    static let gentleRemindersTitle = "Gentle reminders"
+    static let gentleRemindersToggle = "Send me gentle reminders for tasks"
+    static let gentleRemindersMaxPerDay = "At most %d per day"
+    static let gentleRemindersQuietHours = "Quiet from %d:00 to %d:00"
+    static let gentleRemindersNote = "Action-worded, no sound. A few per day, not at night."
+    
+    // Weekly review
+    static let weeklyReviewTitle = "This week"
+    static let weeklyReviewPrompt = "Pick up to 3 things for this week"
+    static let weeklyReviewIntention1 = "First thing"
+    static let weeklyReviewIntention2 = "Second thing"
+    static let weeklyReviewIntention3 = "Third thing"
+    static let weeklyReviewLastWeek = "Last week"
+    static let weeklyReviewSummary = "%@"
+    static let weeklyReviewSave = "That's the plan"
+    static let weeklyReviewSkip = "Not this week"
+    static let weeklyReviewEmpty = "No plan set for this week yet. That's okay."
+    static let weeklyReviewHelp = "Three things. No guilt about what didn't happen."
+    
+    // Settings sections
+    static let settingsMethods = "Helpful methods"
+    static let settingsMethodsNote = "Evidence-informed habits, not medical treatment. Pick what helps."
+}
+
 // MARK: - Google Calendar (Composio) and the calendar helper
 
 extension Copy {

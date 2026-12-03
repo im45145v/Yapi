@@ -52,6 +52,23 @@ final class TaskItem {
     /// Old undated tasks quietly rest instead of piling up as "overdue".
     var isResting: Bool = false
 
+    // MARK: - Evidence-informed methods (helpful habits, not medical treatment)
+    
+    /// Implementation intention (Gollwitzer): "When ___, I'll ___"
+    var implementationIntention: String = ""
+    
+    /// Time estimation practice: estimated minutes when starting
+    var estimatedMinutes: Int = 0
+    var actualMinutes: Int = 0
+    var estimateRecordedAt: Date?
+    
+    /// Behavioral activation: tiny next step under 2 minutes
+    var tinyNextStep: String = ""
+    var tinyStepMoodBefore: Int = 0  // 1-5, 0 means not set
+    var tinyStepMoodAfter: Int = 0
+    var tinyStepCompletedAt: Date?
+    var stuckMarkedAt: Date?  // When user tapped "I'm stuck"
+
     init(
         title: String,
         notes: String = "",

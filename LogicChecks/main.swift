@@ -350,5 +350,94 @@ check(plan == YapiBackup.MergePlan(newTasks: 0, newHabits: 1, newJournal: 1, new
 check(YapiBackup.mergedDays(["2026-12-02", "2026-12-01"], ["2026-12-02", "2026-12-03"]) == ["2026-12-01", "2026-12-02", "2026-12-03"], "check-ins union")
 check(YapiBackup.fileName(for: bk.exportedAt) == "Yapi-Backup-2026-12-03.yapibackup", "file name")
 
+// Evidence-informed methods
+// Time estimation tracker
+let est1 = TimeEstimationTracker.EstimateRecord(estimated: 30, actual: 45, date: Date())
+check(abs(est1.ratio - 1.5) < 0.01, "estimation ratio 45/30 = 1.5")
+let est2 = TimeEstimationTracker.EstimateRecord(estimated: 60, actual: 50, date: Date())
+check(abs(est2.ratio - 0.83) < 0.02, "estimation ratio 50/60 ≈ 0.83")
+let insight = TimeEstimationTracker.weeklyInsight(from: [est1, est2])
+check(insight != nil && insight!.totalEstimates == 2, "weekly insight from 2 estimates")
+check(insight!.ratioText.contains("close") || insight!.ratioText.contains("longer"), "ratio text: \(insight!.ratioText)")
+check(TimeEstimationTracker.weeklyInsight(from: []) == nil, "no insight from empty")
+
+// Gentle reminders throttling
+var reminderService = GentleReminderService()
+reminderService.isEnabled = true
+reminderService.maxPerDay = 3
+reminderService.quietStartHour = 22
+reminderService.quietEndHour = 8
+let morning = hcal.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 9))!
+let night = hcal.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 23))!
+check(reminderService.canSendReminder(now: morning, calendar: hcal), "can send in morning")
+check(!reminderService.canSendReminder(now: night, calendar: hcal), "quiet at 11pm")
+check(reminderService.isQuietHour(23) && reminderService.isQuietHour(7) && !reminderService.isQuietHour(12), "quiet hours wrap")
+reminderService.recordReminderSent(now: morning, calendar: hcal)
+reminderService.recordReminderSent(now: morning.addingTimeInterval(600), calendar: hcal)
+reminderService.recordReminderSent(now: morning.addingTimeInterval(1200), calendar: hcal)
+check(!reminderService.canSendReminder(now: morning.addingTimeInterval(1800), calendar: hcal), "maxPerDay throttle")
+
+// Weekly review
+let weekStart = WeeklyPlan.weekStart(for: cnow, calendar: hcal)
+check(hcal.component(.weekday, from: weekStart) == 2, "week starts on Monday: \(weekStart)")
+let lastWeek = hcal.date(byAdding: .day, value: -7, to: weekStart)!
+check(WeeklyPlan.weekStart(for: lastWeek, calendar: hcal) < weekStart, "last week before this week")
+
+// Backup round-trip with new fields
+struct Minimal {
+    let taskWithMethods: YapiBackup.TaskDTO
+    let habitWithAnchor: YapiBackup.HabitDTO
+    let pomodoro: YapiBackup.PomodoroDTO
+    let thoughtCheck: YapiBackup.ThoughtCheckDTO
+    let weeklyPlan: YapiBackup.WeeklyPlanDTO
+}
+let testNow = Date()
+let minimal = Minimal(
+    taskWithMethods: YapiBackup.TaskDTO(
+        id: UUID(), title: "Test", notes: "", rawInput: "test", createdAt: testNow,
+        scheduledDate: nil, scheduledTime: nil, duration: 1800, durationWasStated: false,
+        completed: false, remindMe: false, completedAt: nil, markedAsHard: false, returnCount: 0,
+        inferredFolder: nil, parsedBy: "rules", userEditedFields: false, lastTouchedAt: testNow,
+        isResting: false, peopleIDs: [], implementationIntention: "When I open laptop", estimatedMinutes: 25,
+        actualMinutes: 30, estimateRecordedAt: testNow, tinyNextStep: "Open the doc",
+        tinyStepMoodBefore: 2, tinyStepMoodAfter: 4, tinyStepCompletedAt: testNow, stuckMarkedAt: testNow
+    ),
+    habitWithAnchor: YapiBackup.HabitDTO(
+        id: UUID(), title: "Stretch", rawInput: "stretch after coffee", createdAt: testNow,
+        recurrenceJSON: "{\"kind\":\"daily\"}", cron: "", folderName: nil, remindersOn: false,
+        isPaused: false, doneDays: [], skippedDays: [], anchorBehavior: "After I make coffee"
+    ),
+    pomodoro: YapiBackup.PomodoroDTO(
+        id: UUID(), startedAt: testNow, endedAt: testNow.addingTimeInterval(900), plannedDuration: 900,
+        actualDuration: 900, keptGoing: false, completedFullDuration: true, taskTitle: "Test"
+    ),
+    thoughtCheck: YapiBackup.ThoughtCheckDTO(
+        id: UUID(), createdAt: testNow, aboutWhat: "Essay", worry: "Won't be perfect",
+        kinderThought: "Can revise", smallestStep: "Open doc"
+    ),
+    weeklyPlan: YapiBackup.WeeklyPlanDTO(
+        id: UUID(), weekStartDate: weekStart, createdAt: testNow,
+        intentions: ["Finish essay", "Call mom", "Exercise 3x"], lastWeekReflection: "Good week"
+    )
+)
+var backup = YapiBackup()
+backup.schemaVersion = 2
+backup.tasks = [minimal.taskWithMethods]
+backup.habits = [minimal.habitWithAnchor]
+backup.pomodoroSessions = [minimal.pomodoro]
+backup.thoughtChecks = [minimal.thoughtCheck]
+backup.weeklyPlans = [minimal.weeklyPlan]
+let encoded = try! backup.encoded()
+let decoded = try! YapiBackup.decode(encoded)
+check(decoded.schemaVersion == 2, "schema version 2")
+check(decoded.tasks.first?.implementationIntention == "When I open laptop", "implementation intention survives")
+check(decoded.tasks.first?.estimatedMinutes == 25 && decoded.tasks.first?.actualMinutes == 30, "estimates survive")
+check(decoded.tasks.first?.tinyNextStep == "Open the doc", "tiny step survives")
+check(decoded.habits.first?.anchorBehavior == "After I make coffee", "anchor survives")
+check(decoded.pomodoroSessions.first?.plannedDuration == 900, "pomodoro survives")
+check(decoded.thoughtChecks.first?.worry == "Won't be perfect", "thought check survives")
+check(decoded.weeklyPlans.first?.intentions.count == 3, "weekly plan survives: \(decoded.weeklyPlans.first?.intentions ?? [])")
+check(decoded.counts.pomodoros == 1 && decoded.counts.thoughtChecks == 1 && decoded.counts.weeklyPlans == 1, "counts right")
+
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

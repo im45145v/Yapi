@@ -34,12 +34,17 @@ enum BackupService {
                   durationWasStated: t.durationWasStated, completed: t.completed, remindMe: t.remindMe,
                   completedAt: t.completedAt, markedAsHard: t.markedAsHard, returnCount: t.returnCount,
                   inferredFolder: t.inferredFolder, parsedBy: t.parsedBy, userEditedFields: t.userEditedFields,
-                  lastTouchedAt: t.lastTouchedAt, isResting: t.isResting, peopleIDs: t.people.map(\.id))
+                  lastTouchedAt: t.lastTouchedAt, isResting: t.isResting, peopleIDs: t.people.map(\.id),
+                  implementationIntention: t.implementationIntention, estimatedMinutes: t.estimatedMinutes,
+                  actualMinutes: t.actualMinutes, estimateRecordedAt: t.estimateRecordedAt,
+                  tinyNextStep: t.tinyNextStep, tinyStepMoodBefore: t.tinyStepMoodBefore,
+                  tinyStepMoodAfter: t.tinyStepMoodAfter, tinyStepCompletedAt: t.tinyStepCompletedAt,
+                  stuckMarkedAt: t.stuckMarkedAt)
         }
         b.habits = try context.fetch(FetchDescriptor<Habit>(sortBy: [SortDescriptor(\.createdAt)])).map { h in
             .init(id: h.id, title: h.title, rawInput: h.rawInput, createdAt: h.createdAt, recurrenceJSON: h.recurrenceJSON,
                   cron: h.cron, folderName: h.folderName, remindersOn: h.remindersOn, isPaused: h.isPaused,
-                  doneDays: days(h.doneDaysRaw), skippedDays: days(h.skippedDaysRaw))
+                  doneDays: days(h.doneDaysRaw), skippedDays: days(h.skippedDaysRaw), anchorBehavior: h.anchorBehavior)
         }
         b.journal = try context.fetch(FetchDescriptor<JournalEntry>(sortBy: [SortDescriptor(\.timestamp)])).map {
             .init(id: $0.id, timestamp: $0.timestamp, text: $0.text, audioFileName: $0.audioFileName,
@@ -53,6 +58,19 @@ enum BackupService {
         b.captures = try context.fetch(FetchDescriptor<CaptureRecord>(sortBy: [SortDescriptor(\.createdAt)])).map {
             .init(id: $0.id, createdAt: $0.createdAt, heardText: $0.heardText, text: $0.text, spoken: $0.spoken,
                   languageCode: $0.languageCode, taskIDs: $0.taskIDs)
+        }
+        b.pomodoroSessions = try context.fetch(FetchDescriptor<PomodoroSession>(sortBy: [SortDescriptor(\.startedAt)])).map {
+            .init(id: $0.id, startedAt: $0.startedAt, endedAt: $0.endedAt, plannedDuration: $0.plannedDuration,
+                  actualDuration: $0.actualDuration, keptGoing: $0.keptGoing, completedFullDuration: $0.completedFullDuration,
+                  taskTitle: $0.taskTitle)
+        }
+        b.thoughtChecks = try context.fetch(FetchDescriptor<ThoughtCheckEntry>(sortBy: [SortDescriptor(\.createdAt)])).map {
+            .init(id: $0.id, createdAt: $0.createdAt, aboutWhat: $0.aboutWhat, worry: $0.worry,
+                  kinderThought: $0.kinderThought, smallestStep: $0.smallestStep)
+        }
+        b.weeklyPlans = try context.fetch(FetchDescriptor<WeeklyPlan>(sortBy: [SortDescriptor(\.weekStartDate)])).map {
+            .init(id: $0.id, weekStartDate: $0.weekStartDate, createdAt: $0.createdAt,
+                  intentions: $0.intentions, lastWeekReflection: $0.lastWeekReflection)
         }
         b.settings = YapiBackup.exportableSettings(from: defaults.dictionaryRepresentation())
         return b
@@ -96,6 +114,9 @@ enum BackupService {
             for t in try context.fetch(FetchDescriptor<TaskItem>()) { NotificationService.shared.cancelReminders(for: t) }
             try context.delete(model: FocusSession.self)
             try context.delete(model: CaptureRecord.self)
+            try context.delete(model: PomodoroSession.self)
+            try context.delete(model: ThoughtCheckEntry.self)
+            try context.delete(model: WeeklyPlan.self)
             try context.delete(model: TaskItem.self)
             try context.delete(model: Person.self)
             try context.delete(model: Habit.self)
@@ -147,6 +168,15 @@ enum BackupService {
             t.userEditedFields = d.userEditedFields
             t.lastTouchedAt = d.lastTouchedAt
             t.isResting = d.isResting
+            t.implementationIntention = d.implementationIntention
+            t.estimatedMinutes = d.estimatedMinutes
+            t.actualMinutes = d.actualMinutes
+            t.estimateRecordedAt = d.estimateRecordedAt
+            t.tinyNextStep = d.tinyNextStep
+            t.tinyStepMoodBefore = d.tinyStepMoodBefore
+            t.tinyStepMoodAfter = d.tinyStepMoodAfter
+            t.tinyStepCompletedAt = d.tinyStepCompletedAt
+            t.stuckMarkedAt = d.stuckMarkedAt
             context.insert(t)
             t.people = d.peopleIDs.compactMap { peopleByID[$0] }
             tasksByID[d.id] = t
@@ -171,6 +201,7 @@ enum BackupService {
             h.isPaused = d.isPaused
             h.doneDaysRaw = d.doneDays.joined(separator: ",")
             h.skippedDaysRaw = d.skippedDays.joined(separator: ",")
+            h.anchorBehavior = d.anchorBehavior
             context.insert(h)
         }
 
@@ -203,6 +234,38 @@ enum BackupService {
             c.id = d.id
             c.createdAt = d.createdAt
             context.insert(c)
+        }
+        
+        // Pomodoro sessions
+        let pomodoroIDs = Set(try context.fetch(FetchDescriptor<PomodoroSession>()).map(\.id))
+        for d in backup.pomodoroSessions where !pomodoroIDs.contains(d.id) {
+            let p = PomodoroSession(plannedDuration: d.plannedDuration, taskTitle: d.taskTitle)
+            p.id = d.id
+            p.startedAt = d.startedAt
+            p.endedAt = d.endedAt
+            p.actualDuration = d.actualDuration
+            p.keptGoing = d.keptGoing
+            p.completedFullDuration = d.completedFullDuration
+            context.insert(p)
+        }
+        
+        // Thought checks
+        let thoughtCheckIDs = Set(try context.fetch(FetchDescriptor<ThoughtCheckEntry>()).map(\.id))
+        for d in backup.thoughtChecks where !thoughtCheckIDs.contains(d.id) {
+            let t = ThoughtCheckEntry(aboutWhat: d.aboutWhat, worry: d.worry, kinderThought: d.kinderThought, smallestStep: d.smallestStep)
+            t.id = d.id
+            t.createdAt = d.createdAt
+            context.insert(t)
+        }
+        
+        // Weekly plans
+        let weeklyPlanIDs = Set(try context.fetch(FetchDescriptor<WeeklyPlan>()).map(\.id))
+        for d in backup.weeklyPlans where !weeklyPlanIDs.contains(d.id) {
+            let w = WeeklyPlan(weekStartDate: d.weekStartDate, intentions: d.intentions)
+            w.id = d.id
+            w.createdAt = d.createdAt
+            w.lastWeekReflection = d.lastWeekReflection
+            context.insert(w)
         }
 
         // Settings: only plain, non-secret keys (filtered again on the way in).
