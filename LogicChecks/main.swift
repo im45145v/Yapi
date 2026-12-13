@@ -801,5 +801,29 @@ for petD in petDay..<(petDay + 30) {
 check(petAlwaysChanges, "pet: behaviour changes from day to day")
 check(petSeenBehaviours.count >= 4, "pet: several behaviours over a month (\(petSeenBehaviours.count))")
 
+// App cues for When / I'll plans
+let cueApps = ["Xcode", "Safari"]
+check(CueMatcher.appCue(fromCue: "I open Xcode", installedApps: cueApps) == "Xcode", "cue: I open Xcode")
+check(CueMatcher.appCue(fromCue: "I open my laptop after lunch", installedApps: cueApps) == nil, "cue: laptop is not an app")
+check(CueMatcher.appCue(fromCue: "I start the Notion app", installedApps: ["Xcode", "Notion"]) == "Notion", "cue: start the Notion app")
+check(CueMatcher.appCue(fromCue: "switch to slack", installedApps: ["Safari", "Slack"]) == "Slack", "cue: switch to slack")
+check(CueMatcher.appCue(fromCue: "I open Xcode after lunch", installedApps: cueApps) == "Xcode", "cue: app before a boundary word")
+check(CueMatcher.appCue(fromCue: "I open Visual Studio Code", installedApps: ["Code", "Visual Studio Code"]) == "Visual Studio Code", "cue: longest name wins")
+check(CueMatcher.appCue(fromCue: "I open Chrome", installedApps: ["Google Chrome"]) == "Google Chrome", "cue: part of an app name")
+check(CueMatcher.appCue(fromCue: "I get home", installedApps: cueApps) == nil, "cue: no verb, no app")
+check(CueMatcher.appCue(fromCue: "I open my laptop and check Safari", installedApps: cueApps) == nil, "cue: app after and is not the cue")
+var cueCal = Calendar(identifier: .gregorian)
+cueCal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+let cueTaskID = UUID()
+let cueAfternoon = cueCal.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 15, minute: 0))!
+let cueLate = cueCal.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 23, minute: 0))!
+check(CueMatcher.shouldNudge(taskID: cueTaskID, firedToday: [], now: cueAfternoon, quietStartHour: 22, quietEndHour: 8, calendar: cueCal), "cue: nudge in the afternoon")
+check(!CueMatcher.shouldNudge(taskID: cueTaskID, firedToday: [cueTaskID], now: cueAfternoon, quietStartHour: 22, quietEndHour: 8, calendar: cueCal), "cue: already fired today, no nudge")
+check(!CueMatcher.shouldNudge(taskID: cueTaskID, firedToday: [], now: cueLate, quietStartHour: 22, quietEndHour: 8, calendar: cueCal), "cue: 23:00 is quiet hours, no nudge")
+let cueToday = CueMatcher.dayKey(for: cueLate, calendar: cueCal)
+check(cueToday == "2026-12-13", "cue: day key \(cueToday)")
+check(CueMatcher.firedToday(storedDay: "2026-12-12", storedIDs: [cueTaskID.uuidString], today: cueToday).isEmpty, "cue: yesterday's list resets")
+check(CueMatcher.firedToday(storedDay: cueToday, storedIDs: [cueTaskID.uuidString], today: cueToday) == [cueTaskID], "cue: today's list kept")
+
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
