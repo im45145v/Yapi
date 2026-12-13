@@ -76,6 +76,7 @@ enum FolderStore {
     /// had the old one. Inbox keeps its name and has no words.
     static func update(_ folder: Folder, name rawName: String, colorHex: String, iconName: String, keywords: [String], context: ModelContext) throws {
         let oldName = folder.name
+        let oldLearningKey = FolderLearning.key(for: folder.seed)
         var newName = oldName
         if !folder.isInbox {
             let others = allFolders(context: context).filter { $0.id != folder.id }.map(\.name)
@@ -90,6 +91,8 @@ enum FolderStore {
         folder.keywords = folder.isInbox ? [] : keywords
         if newName != oldName {
             reassign(from: oldName, to: newName, context: context)
+            // His own folders are keyed by name: what they learned follows.
+            FolderLearning.folderRenamed(from: oldLearningKey, to: FolderLearning.key(for: folder.seed))
         }
         try context.save()
         refreshCatalog(context: context)
@@ -100,9 +103,11 @@ enum FolderStore {
     static func remove(_ folder: Folder, context: ModelContext) throws {
         guard !folder.isInbox else { throw StoreError.inbox }
         let name = folder.name
+        let learningKey = FolderLearning.key(for: folder.seed)
         reassign(from: name, to: nil, context: context)
         context.delete(folder)
         try context.save()
+        FolderLearning.folderRemoved(key: learningKey)
         refreshCatalog(context: context)
     }
 

@@ -9,6 +9,8 @@ struct FoldersSettingsSection: View {
     @State private var editing: FolderEditorSheet.Mode?
     @State private var pendingRemoval: Folder?
     @State private var message: String?
+    /// Words Yapi learned from his folder changes (FolderLearning).
+    @State private var learnedWords = FolderLearning.learnedCount()
 
     var body: some View {
         Section(Copy.foldersSection) {
@@ -39,6 +41,25 @@ struct FoldersSettingsSection: View {
                     .font(DesignTokens.Typography.caption)
                     .foregroundStyle(DesignTokens.Colors.warm)
             }
+
+            HStack {
+                Text(FolderLearning.summary(count: learnedWords))
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                Spacer()
+                Button(Copy.folderLearningForget) {
+                    FolderLearning.forget()
+                    learnedWords = 0
+                }
+                .disabled(learnedWords == 0)
+                .help(Copy.folderLearningForgetHelp)
+            }
+        }
+        .onAppear { learnedWords = FolderLearning.learnedCount() }
+        // A dotted key doesn't update @AppStorage from elsewhere, so listen.
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+            let count = FolderLearning.learnedCount()
+            if count != learnedWords { learnedWords = count }
         }
         .sheet(item: $editing, onDismiss: removePending) { mode in
             FolderEditorSheet(mode: mode) { folder in pendingRemoval = folder }

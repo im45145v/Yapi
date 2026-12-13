@@ -136,6 +136,13 @@ enum Copy {
     static let folderNameTooLong = "Keep it to %d letters or fewer."
     static let folderNameTaken = "You already have a folder called %@."
     static let folderNameInbox = "Inbox is already there for anything unsorted."
+    // Folder learning: moving a task to another folder teaches the guess (this Mac only).
+    static let folderLearningNone = "Yapi hasn't learned any words yet. Move a task to another folder and it starts."
+    static let folderLearningOneWord = "Yapi has learned 1 word from your changes"
+    static let folderLearningWords = "Yapi has learned %d words from your changes"
+    static let folderLearningForget = "Forget what it learned"
+    static let folderLearningForgetHelp = "Your folders and their words stay as they are."
+    static let folderLearningMoveTo = "Move to folder"
     static let captureListenSetting = "Hotkey starts listening"
     static let captureListenSettingHelp = "⌘⇧Space, say it, pause. Yapi saves it on its own. Esc or ⌘⇧Space again cancels. Speech stays on this Mac."
     static let chipRemove = "Remove"
