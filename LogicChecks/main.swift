@@ -699,6 +699,59 @@ let fcCopy = [Copy.menuBarFocusLeft, Copy.menuBarFocusTimeUp, Copy.menuBarFocusT
 check(!fcCopy.contains("\u{2014}") && !fcCopy.contains("!"), "focus menu bar copy: no em dash or exclamation mark")
 check(String(format: Copy.menuBarFocusLeft, 12) == "12m left", "minutes left copy")
 
+// Timeline: draining bar and free gaps
+var tlmCal = Calendar(identifier: .gregorian)
+tlmCal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+let tlmDay = tlmCal.date(from: DateComponents(year: 2026, month: 12, day: 14))!
+let tlmDayEnd = tlmCal.date(byAdding: .day, value: 1, to: tlmDay)!
+func tlmAt(_ hour: Int, _ minute: Int = 0) -> Date {
+    tlmCal.date(bySettingHour: hour, minute: minute, second: 0, of: tlmDay)!
+}
+let tlmStart = tlmAt(10)
+let tlmBefore = TimelineMath.progress(start: tlmStart, duration: 3600, now: tlmAt(9, 30))
+check(tlmBefore.phase == .upcoming && tlmBefore.fractionElapsed == 0 && tlmBefore.fractionLeft == 1, "before start: upcoming, nothing elapsed")
+check(tlmBefore.minutesLeft == 60, "upcoming: full length left: \(tlmBefore.minutesLeft)")
+let tlmHalf = TimelineMath.progress(start: tlmStart, duration: 3600, now: tlmAt(10, 30))
+check(tlmHalf.phase == .current && abs(tlmHalf.fractionLeft - 0.5) < 0.0001 && abs(tlmHalf.fractionElapsed - 0.5) < 0.0001, "halfway: current, half left")
+check(tlmHalf.minutesLeft == 30, "halfway: 30 minutes left: \(tlmHalf.minutesLeft)")
+let tlmAtStart = TimelineMath.progress(start: tlmStart, duration: 3600, now: tlmStart)
+check(tlmAtStart.phase == .current && tlmAtStart.fractionLeft == 1, "at start: current, all left")
+let tlmAfter = TimelineMath.progress(start: tlmStart, duration: 3600, now: tlmAt(11, 5))
+check(tlmAfter.phase == .past && tlmAfter.fractionLeft == 0 && tlmAfter.fractionElapsed == 1 && tlmAfter.minutesLeft == 0, "after end: past")
+let tlmAtEnd = TimelineMath.progress(start: tlmStart, duration: 3600, now: tlmAt(11))
+check(tlmAtEnd.phase == .past, "exactly at end: past")
+let tlmZeroBefore = TimelineMath.progress(start: tlmStart, duration: 0, now: tlmAt(9))
+let tlmZeroAt = TimelineMath.progress(start: tlmStart, duration: 0, now: tlmStart)
+check(tlmZeroBefore.phase == .upcoming && tlmZeroBefore.minutesLeft == 0 && tlmZeroBefore.fractionLeft == 1, "zero duration before: upcoming")
+check(tlmZeroAt.phase == .past && tlmZeroAt.fractionLeft == 0, "zero duration at start: past, never current")
+let tlmPartial = TimelineMath.progress(start: tlmStart, duration: 3600, now: tlmStart.addingTimeInterval(61))
+check(tlmPartial.minutesLeft == 59, "minutes left round up: \(tlmPartial.minutesLeft)")
+
+let tlmBlocks = [
+    TimelineMath.Span(start: tlmAt(10), end: tlmAt(11)),
+    TimelineMath.Span(start: tlmAt(10, 30), end: tlmAt(12)), // overlaps the one above
+    TimelineMath.Span(start: tlmAt(12, 10), end: tlmAt(13)), // 10 minute gap before it
+    TimelineMath.Span(start: tlmAt(15), end: tlmAt(16)),
+]
+let tlmGaps = TimelineMath.freeGaps(blocks: tlmBlocks, dayStart: tlmDay, dayEnd: tlmDayEnd, now: tlmAt(9), minMinutes: 15)
+check(tlmGaps.count == 3, "three gaps: \(tlmGaps.map { ($0.start, $0.end) })")
+check(tlmGaps.first?.start == tlmAt(9) && tlmGaps.first?.end == tlmAt(10), "gaps start at now, not dayStart")
+check(!tlmGaps.contains { $0.start < tlmAt(12) && $0.end > tlmAt(10) }, "overlapping blocks merge: no gap inside 10 to 12")
+check(!tlmGaps.contains { $0.start == tlmAt(12) }, "10 minute gap dropped with minMinutes 15")
+check(tlmGaps.count == 3 && tlmGaps[1].start == tlmAt(13) && tlmGaps[1].end == tlmAt(15), "gap from 13 to 15")
+check(tlmGaps.last?.start == tlmAt(16) && tlmGaps.last?.end == tlmDayEnd, "last gap runs to day end")
+check(zip(tlmGaps, tlmGaps.dropFirst()).allSatisfy { $0.0.start < $0.1.start }, "gaps sorted")
+let tlmShuffled = TimelineMath.freeGaps(blocks: Array(tlmBlocks.reversed()), dayStart: tlmDay, dayEnd: tlmDayEnd, now: tlmAt(9), minMinutes: 15)
+check(tlmShuffled == tlmGaps, "block order does not matter")
+let tlmSmallGap = TimelineMath.freeGaps(blocks: tlmBlocks, dayStart: tlmDay, dayEnd: tlmDayEnd, now: tlmAt(9), minMinutes: 5)
+check(tlmSmallGap.contains { $0.start == tlmAt(12) && $0.end == tlmAt(12, 10) }, "10 minute gap kept with minMinutes 5")
+let tlmInside = TimelineMath.freeGaps(blocks: tlmBlocks, dayStart: tlmDay, dayEnd: tlmDayEnd, now: tlmAt(10, 45), minMinutes: 15)
+check(tlmInside.first?.start == tlmAt(13), "during a block: next gap starts after the merged blocks")
+let tlmEarlyDay = TimelineMath.freeGaps(blocks: tlmBlocks, dayStart: tlmDay, dayEnd: tlmDayEnd, now: tlmDay.addingTimeInterval(-3600), minMinutes: 15)
+check(tlmEarlyDay.first?.start == tlmDay, "now before dayStart: gaps start at dayStart")
+check(TimelineMath.freeGaps(blocks: tlmBlocks, dayStart: tlmDay, dayEnd: tlmDayEnd, now: tlmDayEnd, minMinutes: 15).isEmpty, "now at day end: no gaps")
+check(TimelineMath.freeGaps(blocks: [], dayStart: tlmDay, dayEnd: tlmDayEnd, now: tlmAt(20), minMinutes: 15) == [TimelineMath.Span(start: tlmAt(20), end: tlmDayEnd)], "no blocks: free until day end")
+
 // Tomorrow's first thing (FirstThingLogic). Days in IST; 00:00 to 04:00 is still "tonight".
 var ftCal = Calendar(identifier: .gregorian)
 ftCal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
