@@ -1069,6 +1069,57 @@ check(ftPicked.first == ftBest.candidate.id, "first thing: suggestions use the r
 check(FirstThingLogic.suggestions([]).isEmpty && FirstThingLogic.suggestions([ftDone]).isEmpty, "first thing: nothing open gives no suggestions")
 check(FirstThingLogic.suggestions(ftChoices, max: 1) == [ftBest.candidate.id], "first thing: the limit is honoured")
 
+// Get ready line (GetReadyLogic)
+var grCal = Calendar(identifier: .gregorian)
+grCal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+func grAt(_ day: Int, _ hour: Int, _ minute: Int, _ second: Int = 0) -> Date {
+    grCal.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute, second: second))!
+}
+func grEvent(_ title: String, _ start: Date, minutes: Int = 60, allDay: Bool = false) -> GetReadyLogic.Event {
+    GetReadyLogic.Event(title: title, start: start, end: start.addingTimeInterval(TimeInterval(minutes * 60)), isAllDay: allDay)
+}
+func grAnchor(_ now: Date, _ events: [GetReadyLogic.Event], lead: Int = 10) -> GetReadyLogic.Anchor? {
+    GetReadyLogic.anchor(now: now, events: events, getReadyMinutes: lead, calendar: grCal)
+}
+let grNow = grAt(14, 14, 0)
+let grDentist = grEvent("Dentist", grAt(14, 15, 0))
+let grFar = grAnchor(grNow, [grDentist])
+check(grFar?.event == grDentist && grFar?.phase == .getReady(minutes: 50), "getready: 1h ahead with 10m lead is get ready in 50m (\(String(describing: grFar?.phase)))")
+check(grFar.map(GetReadyLogic.line(for:)) == "Get ready for Dentist in 50m", "getready: line reads get ready for Dentist in 50m")
+check(grAnchor(grNow, []) == nil, "getready: no events, no line")
+check(grAnchor(grNow, [grEvent("Holiday", grAt(14, 14, 30), allDay: true)]) == nil, "getready: all-day event ignored")
+check(grAnchor(grNow, [grEvent("Standup", grAt(14, 13, 30))]) == nil, "getready: started event ignored")
+check(grAnchor(grAt(14, 15, 0), [grDentist]) == nil, "getready: nothing once it starts")
+check(grAnchor(grNow, [grEvent("Standup", grAt(14, 13, 30)), grDentist])?.event == grDentist, "getready: started event skipped for the next one")
+check(grAnchor(grNow, [grEvent("Late", grAt(14, 16, 1))]) == nil, "getready: beyond the 2 hour horizon ignored")
+let grEdge = grAnchor(grNow, [grEvent("Edge", grAt(14, 16, 0))])
+check(grEdge?.phase == .getReady(minutes: 110), "getready: exactly 2 hours ahead is included")
+check(grEdge.map(GetReadyLogic.line(for:)) == "Get ready for Edge in 1h 50m", "getready: long waits read in hours and minutes")
+let grAtPoint = grAnchor(grAt(14, 14, 50), [grDentist])
+check(grAtPoint?.phase == .startsSoon(minutes: 10), "getready: switches to starts in exactly at the get ready point")
+check(grAtPoint?.target == grDentist.start, "getready: after the switch it counts to the start")
+let grJustBefore = grAnchor(grAt(14, 14, 49, 59), [grDentist])
+check(grJustBefore?.phase == .getReady(minutes: 0), "getready: one second before the point is still get ready")
+check(grJustBefore.map(GetReadyLogic.line(for:)) == "Time to get ready for Dentist", "getready: under a minute reads time to get ready, no 0m")
+check(grAnchor(grAt(14, 14, 49), [grDentist])?.phase == .getReady(minutes: 1), "getready: one minute before the point")
+let grSix = grAnchor(grAt(14, 14, 54), [grDentist])
+check(grSix.map(GetReadyLogic.line(for:)) == "Dentist starts in 6m", "getready: line reads Dentist starts in 6m")
+let grMoment = grAnchor(grAt(14, 14, 59, 30), [grDentist])
+check(grMoment?.phase == .startsSoon(minutes: 0) && grMoment.map(GetReadyLogic.line(for:)) == "Dentist starts in a moment", "getready: under a minute to start reads in a moment")
+check(!(grMoment.map(GetReadyLogic.line(for:)) ?? "").contains("0m"), "getready: never shows 0m")
+let grClass = grEvent("Class", grAt(14, 14, 40))
+let grTwo = grAnchor(grNow, [grDentist, grClass])
+check(grTwo?.event == grClass && grTwo?.phase == .getReady(minutes: 30), "getready: two events picks the sooner")
+check(grAnchor(grNow, [grDentist], lead: 0)?.phase == .startsSoon(minutes: 60), "getready: zero lead counts to the start")
+check(grAnchor(grAt(14, 23, 0), [grEvent("Night bus", grAt(15, 0, 30))]) == nil, "getready: tomorrow's event after midnight ignored")
+check(grAnchor(grAt(14, 23, 0), [grEvent("Late call", grAt(14, 23, 30), minutes: 90)])?.event.title == "Late call", "getready: event today that runs past midnight counts")
+let grOrder = GetReadyLogic.Anchor(event: grDentist, phase: .getReady(minutes: 50), target: grAt(14, 14, 50))
+check(GetReadyLogic.goesBeforeNext(grOrder, nextStart: nil), "getready: with no Next it takes the Next spot")
+check(GetReadyLogic.goesBeforeNext(grOrder, nextStart: grAt(14, 14, 51)), "getready: above Next when it comes first")
+check(!GetReadyLogic.goesBeforeNext(grOrder, nextStart: grAt(14, 14, 49)), "getready: below Next when Next comes first")
+check(!GetReadyLogic.goesBeforeNext(grOrder, nextStart: grAt(14, 14, 50)), "getready: a tie keeps the task first")
+check(GetReadyLogic.minuteChoices.contains(GetReadyLogic.defaultMinutes), "getready: default minutes is one of the choices")
+
 // Capture shortcut: keys other apps type or edit with are not taken (hk2)
 do {
     let hk2Cmd = HotkeyShortcut.commandBit

@@ -266,6 +266,8 @@ enum UNUserNotificationCenterHelper {
 /// Optional, read-only Mac Calendar (EventKit). Off by default.
 struct MacCalendarSettingsSection: View {
     @AppStorage(MacCalendarService.enabledKey) private var macCalendarOn = false
+    @AppStorage(GetReadyLogic.enabledKey) private var getReadyOn = false
+    @AppStorage(GetReadyLogic.minutesKey) private var getReadyMinutes = GetReadyLogic.defaultMinutes
     @ObservedObject private var macCalendar = MacCalendarService.shared
 
     var body: some View {
@@ -292,6 +294,18 @@ struct MacCalendarSettingsSection: View {
                             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
                                 NSWorkspace.shared.open(url)
                             }
+                        }
+                    }
+                }
+                // Get ready line: reads the events above, never asks for access itself.
+                Toggle(Copy.getReadySettingToggle, isOn: $getReadyOn)
+                Text(Copy.getReadySettingNote)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                if getReadyOn {
+                    Picker(Copy.getReadyMinutesLabel, selection: $getReadyMinutes) {
+                        ForEach(GetReadyLogic.minuteChoices, id: \.self) { m in
+                            Text(String(format: Copy.getReadyMinutesChoice, m)).tag(m)
                         }
                     }
                 }

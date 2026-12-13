@@ -1060,6 +1060,52 @@ Check on a Mac:
 - Turn the toggle off: the row and the label disappear.
 - The main window never opens by itself and no notification appears.
 
+## Get ready line for the next calendar event (13 Dec 2026, branch yapi-v2-get-ready)
+
+Written without a Swift toolchain; the CI build is the first compile.
+
+- Research brief 1.1: set the alarm for the action, not the event, and plan
+  backwards with a buffer. With the new setting on, the menu bar window's
+  Now/Next card shows one quiet line for the next timed Mac Calendar event
+  today that starts within 2 hours: "Get ready for Dentist in 25m" until the
+  get-ready point, then "Dentist starts in 6m" until it starts, then nothing.
+  Under a minute it reads "Time to get ready for Dentist" or "Dentist starts
+  in a moment", never "0m".
+- The line sits above or below Next, whichever moment comes first (a tie
+  keeps the task first). With no Next it takes the Next spot. When it shows,
+  "Nothing timed coming up" is hidden so the two don't disagree.
+- Settings, Mac Calendar section (only while Mac Calendar is on): "Show when
+  to get ready for my next event" (`yapi.getReady.enabled`, off by default)
+  and "Get ready time" (`yapi.getReady.minutes`, 5, 10, 15, 20 or 30, default
+  10). The toggle never asks for Calendar access; it reads what
+  `MacCalendarService.events(on:)` already allows (Mac Calendar on and access
+  granted).
+- No colours for urgency, no notifications, no window opens. The menu bar
+  icon itself is unchanged.
+- Pure rules in `Core/Calendar/GetReadyLogic.swift` (which event, which
+  phase, whole minutes rounded down, the wording, above or below Next),
+  checked in LogicChecks (`getready:` lines).
+- Not done: `MacCalendarService.Event` does not say whether he declined an
+  event, so declined events still count. Yapi has no tasks that mirror
+  calendar events, so nothing is skipped for that. Google events through
+  Composio are not read for this line.
+
+Check on a Mac:
+- Build; LogicChecks `getready:` lines pass.
+- Settings, Mac Calendar on with access: the new toggle and, once on, the
+  Get ready time picker appear. Turning the toggle on never shows a macOS
+  Calendar prompt. With Mac Calendar off, neither shows.
+- Add a Calendar event starting in about 40 minutes. With 10 minutes set,
+  the menu bar window reads "Get ready for <title> in 30m" (updates every 30
+  seconds), switches to "<title> starts in 10m" at the get-ready point, and
+  disappears once it starts.
+- With a timed task due before the get-ready point, the line sits below
+  Next; with the task later, above it.
+- All-day events, events tomorrow and events more than 2 hours away show
+  no line. A long title truncates and the minutes stay readable.
+- Hovering the line shows "From your Mac Calendar. Starts at 3:00 PM."
+- Light and dark mode: the line is grey like other secondary text, not red.
+
 ## 13 Dec 2026: capture shortcut, pet hello, tally wipe, VoiceOver values (branch yapi-v2-fixes-2). NOT Mac-compiled yet
 
 Seven fixes from a read-only review of recent merges.
