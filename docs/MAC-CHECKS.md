@@ -134,6 +134,7 @@ Bundle id: `com.yapi.Yapi`.
 - [ ] Start focus on a task and tick it: its "came back" count goes up by one, the same as End then tick. (#19)
 - [ ] The tally line shows under the pet in the sidebar and at the top of Patterns, and only goes up. (#10)
 - [ ] The pet's idle line is different on a different day. (#10)
+- [ ] The pet is a plain cat symbol, not an emoji, in the sidebar, the menu bar header and the Today card, in light and dark mode. Its mood shows as a small symbol at its top right (sparkles when happy, zzz when napping, a waving hand on hello), and idle shows the cat alone. In the menu bar it is small but readable. (pet symbols PR)
 
 ## 9. Calendar and get ready
 

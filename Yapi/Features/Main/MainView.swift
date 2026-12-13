@@ -22,9 +22,7 @@ struct MainView: View {
 
                 if showPet {
                     VStack(spacing: 4) {
-                        Text(companion.currentMood.emoji)
-                            .font(.system(size: 34))
-                            .accessibilityHidden(true)
+                        PetFace(mood: companion.currentMood, size: 34)
                         Text(companion.currentMessage)
                             .font(DesignTokens.Typography.caption)
                             .foregroundStyle(DesignTokens.Colors.textSecondary)

@@ -66,7 +66,7 @@ Every Swift file passes `swiftc -parse` (syntax only).
 - **Wake word ("Yapi, do this")**: not built.
 - **Remote API parser**: placeholder only, no UI, not called. Intentional.
 - **Remote body doubling with friends**: not built, intentional.
-- **Pet**: emoji moods only (no art/animation set). Never decays.
+- **Pet**: an SF Symbols cat with a small mood symbol (no emoji, no art set). Never decays.
 - **App icon**: empty icon set (Xcode will warn, not fail).
 - **Hotkey**: fixed ⌘⇧Space, not user-configurable.
 - **Folders**: the five defaults; no UI to add/rename folders. The model's folder
@@ -1526,3 +1526,13 @@ already uses). If the first thing card comes back after Undo, that is why.
 
 Check on a Mac: see "5. Day and timeline" in `docs/MAC-CHECKS.md`, the lines
 marked #30.
+
+## 13 Dec 2026: pet faces as plain symbols (branch yapi-v2-pet-symbols). NOT Mac-compiled yet
+
+- Ashish left two choices to Claude. The pet's emoji faces broke the no-emoji
+  rule for app text, so `PetMood.emoji` is gone. `PetFace` draws `cat.fill`
+  with the mood as a small SF Symbol at its top right (`PetMood.badgeSymbol`:
+  questionmark, pencil, sparkles, zzz, hand.wave.fill; idle has none). Used
+  in the sidebar, the menu bar header and `CompanionPetView`.
+- Delete all data keeps clearing the pet tally: "delete all" means everything.
+- Mac check: section 8 of MAC-CHECKS.md, last line.

@@ -9,14 +9,16 @@ import SwiftData
 enum PetMood: String {
     case idle, curious, working, happy, napping, greeting
 
-    var emoji: String {
+    /// The pet's mood as a small SF Symbol worn beside the cat, so the
+    /// face needs no emoji. Idle shows the cat alone.
+    var badgeSymbol: String? {
         switch self {
-        case .idle: return "🐱"
-        case .curious: return "🐈"
-        case .working: return "🐈‍⬛"
-        case .happy: return "😸"
-        case .napping: return "😴"
-        case .greeting: return "😺"
+        case .idle: return nil
+        case .curious: return "questionmark"
+        case .working: return "pencil"
+        case .happy: return "sparkles"
+        case .napping: return "zzz"
+        case .greeting: return "hand.wave.fill"
         }
     }
 
@@ -39,8 +41,7 @@ struct CompanionPetView: View {
 
     var body: some View {
         VStack(spacing: DesignTokens.Spacing.sm) {
-            Text(mood.emoji)
-                .font(.system(size: 54))
+            PetFace(mood: mood, size: 54)
                 .offset(y: bob ? -3 : 3)
                 .animation(
                     DesignTokens.Animation.reduceMotion ? nil : .easeInOut(duration: 1.8).repeatForever(autoreverses: true),
@@ -54,6 +55,30 @@ struct CompanionPetView: View {
             }
         }
         .onAppear { bob = true }
+    }
+}
+
+/// The pet drawn with SF Symbols: a cat, with the mood as a small symbol at
+/// its top right. Plain symbols follow the no-emoji rule and take the
+/// system's light and dark colours.
+struct PetFace: View {
+    let mood: PetMood
+    var size: CGFloat
+
+    var body: some View {
+        Image(systemName: "cat.fill")
+            .font(.system(size: size * 0.8))
+            .foregroundStyle(DesignTokens.Colors.textSecondary)
+            .frame(width: size, height: size)
+            .overlay(alignment: .topTrailing) {
+                if let badge = mood.badgeSymbol {
+                    Image(systemName: badge)
+                        .font(.system(size: max(size * 0.32, 7), weight: .semibold))
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                        .offset(x: size * 0.12, y: -size * 0.08)
+                }
+            }
+            .accessibilityHidden(true)
     }
 }
 
