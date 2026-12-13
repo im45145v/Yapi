@@ -576,6 +576,13 @@ private struct TaskContextMenu: ViewModifier {
             if composio.isEnabled {
                 Button(Copy.taskAddToGoogleCalendar) { addingToCalendar = true }
             }
+            // Moving it teaches the folder guess for next time (FolderLearning).
+            Menu(Copy.folderLearningMoveTo) {
+                ForEach(FolderCatalog.current, id: \.name) { folder in
+                    Button(folder.name) { moveTo(folder: folder.name) }
+                        .disabled(folder.name.caseInsensitiveCompare(task.inferredFolder ?? FolderSeed.inboxName) == .orderedSame)
+                }
+            }
             Button(task.markedAsHard ? Copy.taskUnmarkHard : Copy.taskMarkHard) {
                 task.markedAsHard.toggle()
                 save()
@@ -611,6 +618,18 @@ private struct TaskContextMenu: ViewModifier {
     }
 
     private func save() { try? modelContext.save() }
+
+    /// Puts the task in another folder (Inbox = nil) and lets its words vote
+    /// for that folder. Marked as his edit, so a late model refine leaves it.
+    private func moveTo(folder name: String) {
+        let chosen: String? = name.caseInsensitiveCompare(FolderSeed.inboxName) == .orderedSame ? nil : name
+        let current = task.inferredFolder
+        guard (chosen ?? FolderSeed.inboxName).caseInsensitiveCompare(current ?? FolderSeed.inboxName) != .orderedSame else { return }
+        FolderLearning.learn(title: task.title, chosen: chosen, guessed: current, folders: FolderCatalog.current)
+        task.inferredFolder = chosen
+        task.userEditedFields = true
+        save()
+    }
 }
 
 enum TaskMethodSheet: String, Identifiable {

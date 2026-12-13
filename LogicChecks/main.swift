@@ -929,6 +929,79 @@ check(FocusClock.creditedSeconds(start: fxStart, planned: fxPlan, now: fxNext, q
 check(FocusClock.creditedSeconds(start: fxStart, planned: fxPlan, now: fxNext, quitAt: nil) == fxPlan, "no quit time: old rule")
 check(FocusClock.creditedSeconds(start: fxStart, planned: fxPlan, now: fxStart.addingTimeInterval(5 * 60), quitAt: fxStart.addingTimeInterval(20 * 60)) == 5 * 60, "quit time after now (clock change): never past now")
 
+// Folder learning: corrections teach the folder guess
+let flFolders = FolderSeed.all
+let flGym = FolderSeed(name: "Gym", colorHex: "#7CC9A0", iconName: "dumbbell.fill", keywords: ["gym"], sortOrder: 4)
+check(FolderLearning.key(for: flFolders[1]) == "m:work", "fl: default folder keyed by model key")
+check(FolderLearning.key(for: flGym) == "n:gym", "fl: own folder keyed by name")
+check(FolderLearning.key(forName: nil, folders: flFolders) == "m:inbox", "fl: nil folder is Inbox")
+check(FolderLearning.key(forName: "Nowhere", folders: flFolders) == nil, "fl: unknown folder has no key")
+let flWords = FolderLearning.words("Buy the groceries for it, tomorrow at 6pm! (10 eggs)", folders: flFolders)
+check(flWords == ["buy", "groceries", "eggs"], "fl: stop words, short words, numbers and punctuation dropped (\(flWords))")
+check(FolderLearning.words("call mom about the hackathon", folders: flFolders) == ["call"], "fl: folder keywords are not learned")
+check(FolderLearning.words("groceries GROCERIES groceries", folders: flFolders) == ["groceries"], "fl: each word once")
+check(FolderLearning.words("", folders: flFolders).isEmpty, "fl: empty title teaches nothing")
+var flVotes: FolderLearning.Votes = [:]
+flVotes = FolderLearning.record(title: "Buy groceries", folder: "Relationships", folders: flFolders, into: flVotes)
+check(flVotes["groceries"]?["m:relationships"] == 1, "fl: one correction is one vote")
+check(FolderLearning.suggest("groceries list", folders: flFolders, votes: flVotes) == nil, "fl: one vote is not enough")
+flVotes = FolderLearning.record(title: "Groceries run", folder: "Relationships", folders: flFolders, into: flVotes)
+check(FolderLearning.suggest("groceries list", folders: flFolders, votes: flVotes) == "Relationships", "fl: two votes suggest")
+check(FolderLearning.guess("groceries list", folders: flFolders, votes: flVotes) == "Relationships", "fl: guess falls back to learned votes")
+check(FolderLearning.guess("groceries for the hackathon", folders: flFolders, votes: flVotes) == "Friends", "fl: explicit keyword wins over learned votes")
+check(FolderLearning.guess("submit groceries assignment", folders: flFolders, votes: flVotes) == "University", "fl: keyword folder kept even with votes")
+let flTie: FolderLearning.Votes = ["plan": ["m:work": 2, "m:friends": 2]]
+check(FolderLearning.suggest("plan it", folders: flFolders, votes: flTie) == nil, "fl: a tie suggests nothing")
+let flNarrow: FolderLearning.Votes = ["plan": ["m:work": 3, "m:friends": 2]]
+check(FolderLearning.suggest("plan it", folders: flFolders, votes: flNarrow) == nil, "fl: a narrow lead suggests nothing")
+let flClear: FolderLearning.Votes = ["plan": ["m:work": 4, "m:friends": 2]]
+check(FolderLearning.suggest("plan it", folders: flFolders, votes: flClear) == "Work", "fl: twice the runner up suggests")
+let flSummed: FolderLearning.Votes = ["deck": ["m:work": 1], "slides": ["m:work": 1]]
+check(FolderLearning.suggest("deck slides", folders: flFolders, votes: flSummed) == "Work", "fl: votes add up across words")
+let flInbox: FolderLearning.Votes = ["misc": ["m:inbox": 5]]
+check(FolderLearning.suggest("misc notes", folders: flFolders, votes: flInbox) == nil, "fl: a lead for Inbox suggests nothing")
+let flGone: FolderLearning.Votes = ["treadmill": ["n:gym": 5]]
+check(FolderLearning.suggest("treadmill", folders: flFolders, votes: flGone) == nil, "fl: votes for a removed folder are ignored")
+check(FolderLearning.suggest("treadmill", folders: flFolders + [flGym], votes: flGone) == "Gym", "fl: votes for his own folder count while it exists")
+let flMixed: FolderLearning.Votes = ["treadmill": ["n:gym": 9, "m:work": 2]]
+check(FolderLearning.suggest("treadmill", folders: flFolders, votes: flMixed) == "Work", "fl: unknown keys don't count as runner up")
+check(FolderLearning.record(title: "Buy groceries", folder: "Nowhere", folders: flFolders, into: [:]).isEmpty, "fl: no votes for a folder that doesn't exist")
+var flCapped: FolderLearning.Votes = ["alpha": ["m:work": 5], "bravo": ["m:work": 1], "charlie": ["m:work": 2]]
+flCapped = FolderLearning.record(title: "delta echo", folder: "Work", folders: flFolders, into: flCapped, cap: 3)
+check(flCapped.count == 3, "fl: pruned to the cap (\(flCapped.count))")
+check(flCapped["delta"] != nil && flCapped["echo"] != nil && flCapped["alpha"] != nil, "fl: least used words go first, new words stay (\(flCapped.keys.sorted()))")
+var flMany: FolderLearning.Votes = [:]
+let flLetters = Array("abcdefghijklmnopqrstuvwxyz")
+for flI in 0..<(FolderLearning.maxWords + 40) {
+    let flWord = "w\(flLetters[flI % 26])\(flLetters[(flI / 26) % 26])\(flLetters[(flI / 676) % 26])z"
+    flMany = FolderLearning.record(title: flWord, folder: "Work", folders: flFolders, into: flMany)
+}
+check(flMany.count <= FolderLearning.maxWords, "fl: never more than \(FolderLearning.maxWords) words (\(flMany.count))")
+check(FolderLearning.decode(FolderLearning.encode(flVotes)) == flVotes, "fl: JSON round trip")
+check(FolderLearning.decode("not json").isEmpty && FolderLearning.decode(nil).isEmpty, "fl: unreadable text is empty, not a crash")
+let flRenamed = FolderLearning.renamed(flGone, from: "n:gym", to: "n:fitness")
+check(flRenamed["treadmill"]?["n:fitness"] == 5 && flRenamed["treadmill"]?["n:gym"] == nil, "fl: votes follow a renamed own folder")
+check(FolderLearning.removing(flMixed, key: "n:gym")["treadmill"] == ["m:work": 2], "fl: removing a folder drops its votes")
+check(FolderLearning.removing(flGone, key: "n:gym").isEmpty, "fl: words left with no votes go")
+if let flDefaults = UserDefaults(suiteName: "yapi-logic-fl-\(UUID().uuidString)") {
+    flDefaults.removeObject(forKey: FolderLearning.defaultsKey)
+    FolderLearning.learn(title: "Buy groceries", chosen: "Work", guessed: "Work", folders: flFolders, defaults: flDefaults)
+    check(FolderLearning.learnedCount(defaults: flDefaults) == 0, "fl: keeping the guess teaches nothing")
+    FolderLearning.learn(title: "Buy groceries", chosen: "Relationships", guessed: nil, folders: flFolders, defaults: flDefaults)
+    FolderLearning.learn(title: "groceries market", chosen: "Relationships", guessed: "Work", folders: flFolders, defaults: flDefaults)
+    check(FolderLearning.learnedCount(defaults: flDefaults) == 3, "fl: learned words stored (\(FolderLearning.learnedCount(defaults: flDefaults)))")
+    check(FolderLearning.guess("groceries", folders: flFolders, votes: FolderLearning.load(defaults: flDefaults)) == "Relationships", "fl: stored votes suggest")
+    check(flDefaults.string(forKey: FolderLearning.defaultsKey)?.hasPrefix("{") == true, "fl: stored as JSON text")
+    FolderLearning.forget(defaults: flDefaults)
+    check(FolderLearning.learnedCount(defaults: flDefaults) == 0, "fl: forget clears it")
+    flDefaults.removeObject(forKey: FolderLearning.defaultsKey)
+} else {
+    check(false, "fl: test defaults suite")
+}
+check(FolderLearning.summary(count: 2) == "Yapi has learned 2 words from your changes", "fl: settings line")
+check(FolderLearning.summary(count: 1) == "Yapi has learned 1 word from your changes", "fl: one word")
+check(FolderLearning.summary(count: 0) == Copy.folderLearningNone, "fl: nothing learned yet")
+
 // Tomorrow's first thing (FirstThingLogic). Days in IST; 00:00 to 04:00 is still "tonight".
 var ftCal = Calendar(identifier: .gregorian)
 ftCal.timeZone = TimeZone(identifier: "Asia/Kolkata")!

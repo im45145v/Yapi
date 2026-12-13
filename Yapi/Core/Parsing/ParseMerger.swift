@@ -35,7 +35,9 @@ enum ParseMerger {
 
         // Folder: a folder he made himself, found by his own words, stays: the
         // model only knows the default folders. Otherwise the model's choice,
-        // unless it said inbox and rules found something.
+        // unless it said inbox and rules found something. A folder learned
+        // from his changes (FolderLearning) arrives as the rules folder, so it
+        // is treated exactly like a keyword guess here.
         if FolderCatalog.isOwnFolder(rules.inferredFolder) {
             out.inferredFolder = rules.inferredFolder
         } else if let mapped = folderName(forKey: draft.folderKey), mapped != FolderSeed.inboxName {
