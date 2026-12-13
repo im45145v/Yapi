@@ -45,6 +45,7 @@ Bundle id: `com.yapi.Yapi`.
 - [ ] While the message shows, run `open yapi://capture`: nothing opens. (#22)
 - [ ] Press Quit (or Esc): Yapi quits, the test file and the folder are unchanged. (#22)
 - [ ] Put the backed-up files back and launch: every task is there, the menu bar item and the shortcut work. (#22)
+- [ ] On test data: right click a task > Thought check..., fill in all three and Save, open Journal > Notes: under "Thought checks" it shows the time, the task, the worry, the kinder version and the smallest step. VoiceOver reads the row as one; right click > Delete thought check removes it with no crash, and the section goes when none are left. (thought checks PR)
 
 ## 3. Capture and shortcut
 

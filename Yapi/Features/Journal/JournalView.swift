@@ -6,6 +6,7 @@ import SwiftData
 struct JournalView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \JournalEntry.timestamp, order: .reverse) private var entries: [JournalEntry]
+    @Query(sort: \ThoughtCheckEntry.createdAt, order: .reverse) private var thoughtChecks: [ThoughtCheckEntry]
 
     @StateObject private var player = JournalAudioPlayer()
     @State private var showingRecorder = false
@@ -23,6 +24,18 @@ struct JournalView: View {
     private var groups: [JournalDayGroup] {
         let grouped = Dictionary(grouping: filtered) { Calendar.current.startOfDay(for: $0.timestamp) }
         return grouped.keys.sorted(by: >).map { JournalDayGroup(day: $0, items: grouped[$0] ?? []) }
+    }
+
+    /// Saved thought checks, newest first, matching the search, at most 30.
+    private var shownThoughtChecks: [ThoughtCheckEntry] {
+        let q = search.trimmingCharacters(in: .whitespaces)
+        let matching = q.isEmpty ? thoughtChecks : thoughtChecks.filter {
+            $0.worry.localizedCaseInsensitiveContains(q)
+                || $0.kinderThought.localizedCaseInsensitiveContains(q)
+                || $0.smallestStep.localizedCaseInsensitiveContains(q)
+                || $0.aboutWhat.localizedCaseInsensitiveContains(q)
+        }
+        return Array(matching.prefix(30))
     }
 
     var body: some View {
@@ -49,6 +62,15 @@ struct JournalView: View {
                             ForEach(group.items) { entry in
                                 JournalEntryRow(entry: entry, player: player, onDelete: { delete(entry) })
                             }
+                        }
+                    }
+                }
+                let checks = shownThoughtChecks
+                if !checks.isEmpty {
+                    VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+                        SectionHeader(title: Copy.journalThoughtChecks)
+                        ForEach(checks) { check in
+                            ThoughtCheckRow(entry: check, onDelete: { deleteThoughtCheck(check) })
                         }
                     }
                 }
@@ -110,6 +132,11 @@ struct JournalView: View {
         if player.playingID == entry.id { player.stop() }
         JournalStorage.deleteAudio(named: entry.audioFileName)
         modelContext.delete(entry)
+        try? modelContext.save()
+    }
+
+    private func deleteThoughtCheck(_ check: ThoughtCheckEntry) {
+        modelContext.delete(check)
         try? modelContext.save()
     }
 }
@@ -204,6 +231,56 @@ struct JournalEntryRow: View {
                 Text(entry.audioURL == nil ? Copy.journalAudioMissing : Format.clock(entry.duration))
                     .font(DesignTokens.Typography.caption.monospacedDigit())
                     .foregroundStyle(DesignTokens.Colors.textSecondary)
+            }
+        }
+    }
+}
+
+// MARK: - Thought check row (read-only)
+
+/// One saved thought check: when, what it was about, the worry, the kinder
+/// version and the smallest step. Empty parts are left out.
+struct ThoughtCheckRow: View {
+    let entry: ThoughtCheckEntry
+    let onDelete: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            HStack(spacing: 6) {
+                Text(Format.when(day: entry.createdAt, time: entry.createdAt) ?? Format.day(entry.createdAt))
+                    .font(DesignTokens.Typography.captionBold)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                if !entry.aboutWhat.isEmpty {
+                    Text(entry.aboutWhat)
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                        .lineLimit(1)
+                }
+                Spacer()
+            }
+            part(Copy.journalThoughtWorry, entry.worry)
+            part(Copy.journalThoughtKinder, entry.kinderThought)
+            part(Copy.journalThoughtStep, entry.smallestStep)
+        }
+        .glassCard(radius: DesignTokens.CornerRadius.md, padding: 14)
+        .accessibilityElement(children: .combine)
+        .accessibilityAction(named: Copy.journalThoughtDelete, onDelete)
+        .contextMenu {
+            Button(Copy.journalThoughtDelete, action: onDelete)
+        }
+    }
+
+    @ViewBuilder
+    private func part(_ label: String, _ text: String) -> some View {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                Text(trimmed)
+                    .font(DesignTokens.Typography.body)
+                    .textSelection(.enabled)
             }
         }
     }
