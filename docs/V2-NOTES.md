@@ -510,3 +510,21 @@ context menu, actual Mac compilation.
   event-parser and backup round-trip checks. The bar card was checked live:
   it shows, Return does not save or create anything, Esc closes. Composio
   calls are not verified end to end (needs his key and Google sign-in).
+
+## Calendar events in Week and Month (13 Dec 2026, branch yapi-v2-calendar-events)
+
+Written without a Swift toolchain; see the PR for what the CI build checked.
+
+- With Settings > Mac Calendar on, the Calendar view now shows those events
+  too, read only. Week: timed events are blocks in the calendar's own colour
+  with a small calendar mark (lighter fill than tasks, hover shows the time
+  and calendar), all-day events sit in the any-time row. Right-click on an
+  event only offers "Open this day"; Yapi never changes an event.
+- Month: a quiet calendar mark with how many events that day; hover lists up
+  to four.
+- An event across midnight shows on both days, cut at midnight. Google
+  events Yapi already loaded for Today are merged in, and the same meeting
+  seen in both places shows once (same title and start minute).
+- `MacCalendarService.events(in:)` reads the store once for all visible days.
+- Pure rules in `Core/Calendar/CalendarEventLayout.swift`, checked in
+  LogicChecks. Settings toggle now says "in Today and Calendar".
