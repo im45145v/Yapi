@@ -8,6 +8,9 @@ struct FolderSeed: Hashable {
     let iconName: String
     let keywords: [String]
     let sortOrder: Int
+    /// The on-device model's fixed key for a default folder ("work",
+    /// "friends"...). Kept through renames. Nil for folders he makes himself.
+    var modelKey: String? = nil
 
     static let inboxName = "Inbox"
 
@@ -19,7 +22,8 @@ struct FolderSeed: Hashable {
             keywords: ["iim", "iim ranchi", "class", "classes", "bipa", "dipl", "marketing", "analytics", "assignment",
                        "exam", "quiz", "submission", "submit", "lecture", "course", "professor", "prof", "case study",
                        "syllabus", "midterm", "endterm", "group project", "presentation", "ppt"],
-            sortOrder: 0
+            sortOrder: 0,
+            modelKey: "university"
         ),
         FolderSeed(
             name: "Work",
@@ -28,7 +32,8 @@ struct FolderSeed: Hashable {
             keywords: ["interview", "job", "jobs", "resume", "cv", "pr", "pull request", "engineering", "mba project",
                        "career", "application", "apply", "recruiter", "internship", "placement", "client", "standup",
                        "deploy", "bug", "code", "linkedin"],
-            sortOrder: 1
+            sortOrder: 1,
+            modelKey: "work"
         ),
         FolderSeed(
             name: "Friends",
@@ -36,7 +41,8 @@ struct FolderSeed: Hashable {
             iconName: "person.3.fill",
             keywords: ["hackathon", "community", "promptwars", "meetup", "hangout", "party", "dinner with",
                        "movie", "game night", "trip", "birthday"],
-            sortOrder: 2
+            sortOrder: 2,
+            modelKey: "friends"
         ),
         FolderSeed(
             name: "Relationships",
@@ -44,18 +50,27 @@ struct FolderSeed: Hashable {
             iconName: "heart.fill",
             keywords: ["mom", "mother", "mummy", "dad", "father", "papa", "sister", "brother", "family", "home",
                        "anniversary", "date night"],
-            sortOrder: 3
+            sortOrder: 3,
+            modelKey: "relationships"
         ),
         FolderSeed(
             name: inboxName,
             colorHex: "#9A9AA3",
             iconName: "tray.fill",
             keywords: [],
-            sortOrder: 99
+            sortOrder: 99,
+            modelKey: "inbox"
         )
     ]
 
+    /// The folder with this name as it is now (his renames and own folders
+    /// included), not only the defaults.
     static func named(_ name: String?) -> FolderSeed? {
+        FolderCatalog.named(name)
+    }
+
+    /// One of the five defaults by name, ignoring his changes.
+    static func defaultNamed(_ name: String?) -> FolderSeed? {
         guard let name else { return nil }
         return all.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
     }

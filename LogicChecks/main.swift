@@ -502,6 +502,83 @@ check(CalendarEventLayout.deduped(["a", "b", "a", "c"], key: { $0 }) == ["a", "b
 check(CalendarEventLayout.ordered((true, cevNoon, "b"), (false, cevDay, "a")), "all-day first")
 check(CalendarEventLayout.ordered((false, cevDay, "z"), (false, cevNoon, "a")), "then by start")
 
+// Folders: his own folders, renames, removal, the catalog and the merge
+FolderCatalog.reset()
+check(FolderSeed.named("work")?.modelKey == "work", "catalog starts with defaults")
+check(FolderCatalog.name(forModelKey: "friends") == "Friends", "model key to default name")
+check(!FolderCatalog.isOwnFolder("Work") && !FolderCatalog.isOwnFolder(nil), "defaults are not own folders")
+
+check(FolderRules.problem(with: "  ", existing: []) == .empty, "empty name")
+check(FolderRules.problem(with: "inbox", existing: []) == .inbox, "Inbox is reserved")
+check(FolderRules.problem(with: "work", existing: ["Work"]) == .taken("Work"), "name taken, any case")
+check(FolderRules.problem(with: "work", existing: ["Friends"], renaming: "Work") == nil, "case-only rename allowed")
+check(FolderRules.problem(with: String(repeating: "a", count: 25), existing: []) == .tooLong, "name too long")
+check(FolderRules.problem(with: "  Side   projects ", existing: ["Work"]) == nil, "fine name")
+check(FolderRules.cleanName("  Side   projects ") == "Side projects", "name spaces tidied")
+check(FolderRules.canAdd(count: 11) && !FolderRules.canAdd(count: 12), "folder limit")
+check(!FolderNameProblem.taken("Work").message.isEmpty, "problem has words")
+
+check(FolderRules.parseKeywords("Gym, run ,yoga\nrun;; case  study") == ["gym", "run", "yoga", "case study"], "keywords parsed: \(FolderRules.parseKeywords("Gym, run ,yoga\nrun;; case  study"))")
+check(FolderRules.keywordsText(["gym", "run"]) == "gym, run", "keywords text")
+check(FolderRules.nextSortOrder(existing: FolderSeed.all) == 4, "new folder after the defaults, before Inbox")
+
+let moveUp = FolderRules.reordered(FolderSeed.all, moving: "Work", by: -1)
+check(moveUp == ["Work": 0, "University": 1], "move Work up: \(moveUp)")
+check(FolderRules.reordered(FolderSeed.all, moving: "University", by: -1).isEmpty, "first can't move up")
+check(FolderRules.reordered(FolderSeed.all, moving: "Relationships", by: 1).isEmpty, "Inbox stays last")
+check(FolderRules.reordered(FolderSeed.all, moving: "Inbox", by: -1).isEmpty, "Inbox never moves")
+
+check(FolderRules.reassigned("work", from: "Work", to: "Job") == "Job", "rename follows, any case")
+check(FolderRules.reassigned("Friends", from: "Work", to: "Job") == "Friends", "other folders untouched")
+check(FolderRules.reassigned("Work", from: "Work", to: nil) == nil, "removed folder goes to Inbox")
+check(FolderRules.reassigned(nil, from: "Work", to: "Job") == nil, "Inbox stays Inbox")
+
+let shared = FolderRules.sharedWords(["interview", "gym"], others: FolderSeed.all)
+check(shared.count == 1 && shared[0].folder == "Work" && shared[0].word == "interview", "shared words found")
+
+let gym = FolderSeed(name: "Gym", colorHex: "#6FC2C4", iconName: "dumbbell.fill", keywords: ["gym", "run", "yoga"], sortOrder: 4)
+check(FolderRules.preview("go for a run tomorrow", draft: gym, replacing: nil, catalog: FolderSeed.all) == "Gym", "preview new folder")
+check(FolderRules.preview("buy milk", draft: gym, replacing: nil, catalog: FolderSeed.all) == "Inbox", "preview unsure is Inbox")
+let unnamed = FolderSeed(name: "", colorHex: "#6FC2C4", iconName: "dumbbell.fill", keywords: ["gym"], sortOrder: 4)
+check(FolderRules.preview("gym at 7", draft: unnamed, replacing: nil, catalog: FolderSeed.all) == Copy.folderThisOne, "unnamed folder previews as this folder")
+let workLess = FolderSeed(name: "Work", colorHex: "#E9A86A", iconName: "briefcase.fill", keywords: ["deploy"], sortOrder: 1, modelKey: "work")
+check(FolderRules.preview("job interview", draft: workLess, replacing: "Work", catalog: FolderSeed.all) == "Inbox", "preview uses the edited words, not the old ones")
+
+check(FolderRules.removeMessage(tasks: 3, habits: 1).hasPrefix("3 tasks and 1 habit"), "remove message: \(FolderRules.removeMessage(tasks: 3, habits: 1))")
+check(FolderRules.removeMessage(tasks: 1, habits: 0).hasPrefix("1 task in it"), "remove message singular")
+check(FolderRules.removeMessage(tasks: 0, habits: 0) == Copy.folderRemoveEmpty, "remove message empty")
+check(FolderRules.keywordCountText(1) == "1 word" && FolderRules.keywordCountText(5) == "5 words", "word counts")
+
+// Catalog with a rename (Work → Job), a removal (Friends) and his own Gym folder.
+let jobSeed = FolderSeed(name: "Job", colorHex: "#E9A86A", iconName: "briefcase.fill", keywords: ["interview", "deploy"], sortOrder: 1, modelKey: "work")
+var custom = FolderSeed.all.filter { $0.name != "Work" && $0.name != "Friends" }
+custom.append(jobSeed)
+custom.append(gym)
+FolderCatalog.set(custom)
+check(FolderCatalog.current.map(\.name) == ["University", "Job", "Relationships", "Gym", "Inbox"], "catalog sorted: \(FolderCatalog.current.map(\.name))")
+check(FolderCatalog.name(forModelKey: "work") == "Job", "model key follows rename")
+check(FolderCatalog.name(forModelKey: "friends") == nil, "removed default has no key")
+check(FolderCatalog.isOwnFolder("gym") && !FolderCatalog.isOwnFolder("Job"), "own folder vs renamed default")
+check(FolderSeed.named("gym")?.colorHex == "#6FC2C4", "colours come from the catalog")
+check(TextRules.classifyFolder("yoga before class", folders: FolderCatalog.current) == "University", "a tie goes to the folder higher in the list")
+check(TextRules.classifyFolder("morning run", folders: FolderCatalog.current) == "Gym", "own folder by its words")
+
+let gymRules = ParsedTaskData(title: "Morning run", duration: 1800, inferredFolder: "Gym", people: [])
+let modelSaysWork = ModelDraft(title: "Morning run", folderKey: "work", people: [], dayOffset: -1, hour: -1, minute: 0)
+check(ParseMerger.merge(rules: gymRules, draft: modelSaysWork, input: "morning run", now: now).inferredFolder == "Gym", "his own folder beats the model")
+let noRules = ParsedTaskData(title: "Prep for interview", duration: 1800, inferredFolder: nil, people: [])
+check(ParseMerger.merge(rules: noRules, draft: modelSaysWork, input: "prep for interview", now: now).inferredFolder == "Job", "model key lands in the renamed folder")
+let modelSaysFriends = ModelDraft(title: "Hangout", folderKey: "friends", people: [], dayOffset: -1, hour: -1, minute: 0)
+check(ParseMerger.merge(rules: ParsedTaskData(title: "Hangout", duration: 1800, inferredFolder: nil, people: []), draft: modelSaysFriends, input: "hangout", now: now).inferredFolder == nil, "removed default: model's key ignored")
+FolderCatalog.set([])
+check(FolderCatalog.current.count == FolderSeed.all.count, "empty catalog falls back to defaults")
+FolderCatalog.reset()
+
+// Older backups have no modelKey on folders.
+let oldFolderJSON = ##"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"Work","colorHex":"#E9A86A","iconName":"briefcase.fill","keywords":["job"],"sortOrder":1}"##
+let oldFolder = try? JSONDecoder().decode(YapiBackup.FolderDTO.self, from: Data(oldFolderJSON.utf8))
+check(oldFolder?.name == "Work" && oldFolder?.modelKey == nil, "old backup folder still decodes")
+
 // Companion pet: naps while you are away, greets once, rewards effort,
 // a tally that only grows, and a small new behaviour each day
 var petCal = Calendar(identifier: .gregorian)
