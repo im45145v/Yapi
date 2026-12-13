@@ -24,6 +24,7 @@ enum ModelStore {
         do {
             let container = try ModelContainer(for: schema, configurations: [configuration])
             try? PersistenceController.shared.seedDefaultFolders(to: container)
+            FolderStore.prepare(container: container)
             return container
         } catch {
             fatalError("Yapi could not open its local store: \(error)")
