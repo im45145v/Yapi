@@ -825,5 +825,63 @@ check(cueToday == "2026-12-13", "cue: day key \(cueToday)")
 check(CueMatcher.firedToday(storedDay: "2026-12-12", storedIDs: [cueTaskID.uuidString], today: cueToday).isEmpty, "cue: yesterday's list resets")
 check(CueMatcher.firedToday(storedDay: cueToday, storedIDs: [cueTaskID.uuidString], today: cueToday) == [cueTaskID], "cue: today's list kept")
 
+// HotkeyShortcut (capture shortcut in Settings)
+do {
+    let hkDefault = HotkeyShortcut.default
+    check(hkDefault.keyCode == 49 && hkDefault.modifiers == 0x0100 | 0x0200, "hotkey: default is Space with cmd and shift")
+    check(hkDefault.isValid, "hotkey: default is valid")
+    check(hkDefault.display == "⇧⌘Space", "hotkey: default shows in Apple order (\(hkDefault.display))")
+
+    let hkPlainLetter = HotkeyShortcut(keyCode: 0, modifiers: 0)
+    check(hkPlainLetter.problem == .needsModifier, "hotkey: a plain letter is rejected")
+    let hkShiftOnly = HotkeyShortcut(keyCode: 0, modifiers: HotkeyShortcut.shiftBit)
+    check(hkShiftOnly.problem == .needsModifier, "hotkey: shift and a letter is rejected")
+    check(HotkeyShortcut(keyCode: 40, modifiers: HotkeyShortcut.optionBit).isValid, "hotkey: option and K is fine")
+    check(HotkeyShortcut(keyCode: 40, modifiers: HotkeyShortcut.controlBit).isValid, "hotkey: control and K is fine")
+    check(HotkeyShortcut(keyCode: 55, modifiers: HotkeyShortcut.commandBit).problem == .modifierKeyOnly, "hotkey: the command key alone is rejected")
+    check(HotkeyShortcut(keyCode: 53, modifiers: HotkeyShortcut.commandBit).problem == .reservedKey, "hotkey: Esc is kept for cancelling")
+    check(HotkeyShortcut(keyCode: 0, modifiers: HotkeyShortcut.commandBit | 0x0001).problem == .unknown, "hotkey: unknown modifier bits are rejected")
+    check(HotkeyShortcut(keyCode: 200, modifiers: HotkeyShortcut.commandBit).problem == .unknown, "hotkey: key code out of range is rejected")
+
+    let hkAll = HotkeyShortcut(keyCode: 40, modifiers: HotkeyShortcut.allModifierBits)
+    check(hkAll.display == "⌃⌥⇧⌘K", "hotkey: all four modifiers in Apple order (\(hkAll.display))")
+    check(HotkeyShortcut(keyCode: 122, modifiers: HotkeyShortcut.controlBit | HotkeyShortcut.optionBit).display == "⌃⌥F1", "hotkey: F1 name")
+    check(HotkeyShortcut.keyName(111) == "F12" && HotkeyShortcut.keyName(36) == "Return" && HotkeyShortcut.keyName(48) == "Tab", "hotkey: F12, Return, Tab names")
+    check(HotkeyShortcut.keyName(123) == "←" && HotkeyShortcut.keyName(126) == "↑", "hotkey: arrow names")
+    check(HotkeyShortcut.keyName(29) == "0" && HotkeyShortcut.keyName(25) == "9" && HotkeyShortcut.keyName(46) == "M", "hotkey: digit and letter names")
+    check(HotkeyShortcut.keyName(110) == "Key 110", "hotkey: unknown key code gets a plain name")
+
+    let hkMask = HotkeyShortcut.carbonModifiers(command: true, option: false, control: true, shift: true)
+    check(hkMask == 0x0100 | 0x1000 | 0x0200, "hotkey: flags to Carbon bits")
+    check(HotkeyShortcut.carbonModifiers(command: false, option: true, control: false, shift: false) == 0x0800, "hotkey: option bit")
+    check(HotkeyShortcut.modifierDisplay(hkMask) == "⌃⇧⌘", "hotkey: Carbon bits to symbols")
+    check(HotkeyShortcut.carbonModifiers(fromSymbols: "⌘⌃⇧") == hkMask, "hotkey: symbols to Carbon bits in any order")
+    check(HotkeyShortcut.carbonModifiers(fromSymbols: HotkeyShortcut.modifierDisplay(HotkeyShortcut.allModifierBits)) == HotkeyShortcut.allModifierBits, "hotkey: symbols round trip")
+
+    let hkPicked = HotkeyShortcut(keyCode: 40, modifiers: HotkeyShortcut.controlBit | HotkeyShortcut.optionBit)
+    let hkPair = hkPicked.encoded
+    check(HotkeyShortcut.decode(keyCode: hkPair.keyCode, modifiers: hkPair.modifiers) == hkPicked, "hotkey: encode then decode")
+    check(HotkeyShortcut.decode(keyCode: nil, modifiers: nil) == hkDefault, "hotkey: nothing stored gives the default")
+    check(HotkeyShortcut.decode(keyCode: 0, modifiers: 0) == hkDefault, "hotkey: a stored plain letter falls back to the default")
+
+    let hkDefaults = UserDefaults(suiteName: "yapi-logic-hotkey-\(UUID().uuidString)")!
+    check(HotkeyShortcut.load(from: hkDefaults) == hkDefault, "hotkey: empty defaults load the default")
+    hkPicked.save(to: hkDefaults)
+    check(hkDefaults.object(forKey: HotkeyShortcut.keyCodeKey) != nil && hkDefaults.object(forKey: HotkeyShortcut.modifiersKey) != nil, "hotkey: both numbers are stored")
+    check(HotkeyShortcut.load(from: hkDefaults) == hkPicked, "hotkey: saved shortcut loads back")
+    hkDefault.save(to: hkDefaults)
+    check(hkDefaults.object(forKey: HotkeyShortcut.keyCodeKey) == nil && HotkeyShortcut.load(from: hkDefaults) == hkDefault, "hotkey: reset clears what was stored")
+    hkDefaults.set(-5, forKey: HotkeyShortcut.keyCodeKey)
+    hkDefaults.set(0x0100, forKey: HotkeyShortcut.modifiersKey)
+    check(HotkeyShortcut.load(from: hkDefaults) == hkDefault, "hotkey: a broken stored value falls back to the default")
+
+    let hkBanned = ["lazy", "wasted", "failed", "behind", "overdue", "should", "streak", "unproductive"]
+    let hkCopy = [Copy.settingsCaptureShortcut, Copy.settingsCaptureShortcutChange, Copy.settingsCaptureShortcutReset,
+                  Copy.settingsCaptureShortcutListening, Copy.settingsCaptureShortcutListeningHelp,
+                  Copy.settingsCaptureShortcutInUse, Copy.captureHotkeyHintFormat]
+    check(hkCopy.allSatisfy { line in !line.contains("—") && !line.contains("!") && !hkBanned.contains { line.lowercased().contains($0) } }, "hotkey: copy is calm (no em dash, no !, no guilt words)")
+    check(Copy.captureHotkeyHintFormat.components(separatedBy: "%@").count == 2, "hotkey: hint has one place for the shortcut")
+}
+
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
