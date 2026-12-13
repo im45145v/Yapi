@@ -608,9 +608,7 @@ struct TaskPebble: View {
                 .foregroundStyle(DesignTokens.Colors.textPrimary)
                 .lineLimit(1)
             Button {
-                withAnimation(DesignTokens.Animation.gentle) { task.complete() }
-                try? modelContext.save()
-                companion.reactToTaskCompletion(task)
+                TimelineTaskRow.complete(task, context: modelContext, companion: companion)
             } label: {
                 Image(systemName: "checkmark.circle")
                     .font(.system(size: 13))
