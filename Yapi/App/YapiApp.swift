@@ -8,25 +8,28 @@ struct YapiApp: App {
     @StateObject private var companion = CompanionService.shared
 
     var body: some Scene {
-        // Always in the menu bar: the point-of-performance cue.
-        MenuBarExtra {
-            MenuBarContentView()
-                .environmentObject(appState)
-                .environmentObject(companion)
-                .modelContainer(ModelStore.shared)
+        // Always in the menu bar: the point-of-performance cue. Left out
+        // only when the saved tasks could not be opened: then the app shows
+        // StoreProblemAlert (AppDelegate) and quits, and no view reads the store.
+        MenuBarExtra(isInserted: .constant(ModelStore.container != nil)) {
+            StoreGate {
+                MenuBarContentView()
+                    .environmentObject(appState)
+                    .environmentObject(companion)
+            }
         } label: {
-            MenuBarLabel()
-                .modelContainer(ModelStore.shared)
+            StoreGate { MenuBarLabel() }
         }
         .menuBarExtraStyle(.window)
 
         // The calm main window: Today timeline, Focus, Journal, Patterns.
         Window(Copy.appName, id: "main") {
-            MainView()
-                .environmentObject(appState)
-                .environmentObject(companion)
-                .modelContainer(ModelStore.shared)
-                .frame(minWidth: 720, minHeight: 560)
+            StoreGate {
+                MainView()
+                    .environmentObject(appState)
+                    .environmentObject(companion)
+            }
+            .frame(minWidth: 720, minHeight: 560)
         }
         .defaultSize(width: 900, height: 720)
         // yapi:// links are handled by AppDelegate. Without this, SwiftUI
@@ -42,10 +45,11 @@ struct YapiApp: App {
         }
 
         Settings {
-            SettingsView()
-                .environmentObject(appState)
-                .environmentObject(companion)
-                .modelContainer(ModelStore.shared)
+            StoreGate {
+                SettingsView()
+                    .environmentObject(appState)
+                    .environmentObject(companion)
+            }
         }
     }
 }

@@ -23,6 +23,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.shared = self
+        // The saved tasks could not be opened: say so calmly, offer the file
+        // in Finder, and quit when he chooses. Nothing else runs (no hotkey,
+        // no menu bar content, no backups or launch-time backfills), and the
+        // store is never deleted, moved or replaced.
+        if let failure = ModelStore.failure {
+            closeUnrequestedMainWindows(reason: "store-unavailable")
+            closeUnrequestedMainWindowAtLaunch()
+            DispatchQueue.main.async {
+                StoreProblemAlert.present(failure)
+            }
+            return
+        }
         NSApp.setActivationPolicy(.accessory)
         ProcessInfo.processInfo.disableAutomaticTermination("Yapi is in the menu bar")
 
@@ -86,6 +98,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // Quitting from the store message: nothing was started, and the last
+        // real quit time for focus recovery stays as it was.
+        guard ModelStore.container != nil else { return }
         // A focus session still open now stopped at the quit, not at the next
         // launch: recovery credits it only up to here (see FocusSessions).
         UserDefaults.standard.set(Date(), forKey: FocusSessions.quitAtKey)
@@ -257,6 +272,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// closing tears the view down, which stops the mic and drops anything
     /// not yet saved.
     func toggleCapturePanel() {
+        guard ModelStore.container != nil else { return }
         ylog("Yapi: hotkey, panel visible=\(capturePanel?.isVisible == true)")
         if let panel = capturePanel, panel.isVisible {
             panel.close()
@@ -500,6 +516,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     #endif
 
     func showCapturePanel(listening: Bool, initialText: String = "") {
+        guard ModelStore.container != nil else { return }
         let panel = capturePanel ?? makeCapturePanel()
         capturePanel = panel
 
@@ -629,6 +646,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func openMainWindow(section: MainSection? = nil) {
+        guard ModelStore.container != nil else { return }
         mainWindowRequested = true
         if let section { AppState.shared.selectedSection = section }
         NSApp.activate(ignoringOtherApps: true)
@@ -641,6 +659,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        // A yapi:// link while the store could not be opened does nothing:
+        // the store message is already showing.
+        guard ModelStore.container != nil else { return }
         for url in urls {
             guard url.scheme?.lowercased() == "yapi" else { continue }
             let host = (url.host ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))).lowercased()

@@ -1200,3 +1200,64 @@ Check on a Mac:
   running, and with Backup, Replace.
 - Start "10 min on this" on a task, say "I finished <task>", then Undo last
   capture: the task is open and the focus line is back with its time.
+
+## 13 Dec 2026: a calm message when the saved tasks can't be opened (branch yapi-v2-store-error). NOT Mac-compiled yet
+
+Before, `ModelStore.shared` called `fatalError` when the SwiftData container
+could not load. His data stayed safe, but Yapi crashed at launch with nothing
+to read.
+
+Now:
+- `ModelStore.loadResult` is `.loaded(container)` or `.failed(LoadFailure)`
+  (store URL, `localizedDescription`, full description). It is opened once.
+  On failure nothing else is tried: the store is never deleted, moved, reset
+  or overwritten, and there is no in-memory stand-in he could type into and
+  lose. `ModelStore.container` and `ModelStore.failure` read it.
+- `AppDelegate.applicationDidFinishLaunching` checks `ModelStore.failure`
+  first. On failure it only closes any main window SwiftUI made by itself and
+  shows `StoreProblemAlert`, then returns: no hotkey, no Esc monitor, no
+  usage tracker, no auto-rest or pet tally, no focus recovery, no habit or cue
+  watchers, no backups (not at launch, no hourly timer), no calendar refresh.
+- `StoreProblemAlert` (an `NSAlert`, informational style): "Yapi couldn't
+  open your saved tasks", that nothing was deleted, and a small selectable
+  secondary line with the error text to send. "Show the file" selects the
+  store in Finder (`NSWorkspace.activateFileViewerSelecting`) and keeps the
+  message up; "Quit" (also Esc) quits. While it shows, Yapi has a Dock icon,
+  because there is no menu bar item to get back to it after clicking Finder.
+- Scenes: the menu bar item is not inserted on failure
+  (`MenuBarExtra(isInserted:)`), and every scene's view sits in `StoreGate`,
+  which builds the view only when the store opened (otherwise an empty 1 pt
+  view), so no view, query or service it holds is created.
+- Other ways in return early on failure: `application(_:open:)` (yapi://
+  links), `toggleCapturePanel`, `showCapturePanel`, `openMainWindow`.
+  `applicationWillTerminate` does nothing, so the last real quit time used by
+  focus recovery is not overwritten.
+- `ModelStore.shared` is now a computed property that returns the container
+  and keeps a `fatalError` only for the unreachable case (code that runs
+  after a successful open). Every caller is behind one of the checks above,
+  so no change to the many call sites was needed.
+- `StoreFailureLogic` (Foundation only): which path to select in Finder (the
+  store file, else the nearest folder above it that exists) and the details
+  text (localized description, then the full description when it adds
+  something, cut at 800 characters).
+
+LogicChecks: `se`.
+
+Check on a Mac (never on real data without a backup; a separate macOS user
+account is easiest):
+- Normal launch with a good store: menu bar item, hotkey and everything else
+  as before.
+- Simulate a damaged store: quit Yapi, copy the whole folder
+  `~/Library/Containers/com.yapi.Yapi/Data/Library/Application Support/`
+  aside as a backup, then replace `default.store` with a small file that is
+  not a database (`printf 'not a database' > default.store`; a zero-byte file
+  is not enough, SQLite opens that as a new empty store) and remove
+  `default.store-shm` and `default.store-wal` from that folder only (they are
+  in the backup). Launch Yapi: one message, no menu bar item, no main window,
+  Cmd+Shift+Space does nothing.
+- "Show the file": Finder opens with `default.store` selected, the message
+  stays. Click the Dock icon: back to the message. Select and copy the
+  details line.
+- "Quit" (or Esc): Yapi quits. The test file and folder are unchanged.
+- `open yapi://capture` while the message shows: nothing opens.
+- Put the backup folder back, launch: all tasks are there.

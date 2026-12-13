@@ -840,3 +840,13 @@ extension Copy {
     static let a11yMoodOfFive = "%d of 5"
     static let a11yColourNumber = "Colour %d"
 }
+
+// MARK: - Saved tasks could not be opened (shown at launch, then Yapi quits)
+
+extension Copy {
+    static let storeProblemTitle = "Yapi couldn't open your saved tasks"
+    static let storeProblemMessage = "Nothing was deleted. Your tasks are still in their file on this Mac, just as they were. You can quit for now and try again later."
+    static let storeProblemDetails = "Details, if you ask someone for help:"
+    static let storeProblemShowFile = "Show the file"
+    static let storeProblemQuit = "Quit"
+}
