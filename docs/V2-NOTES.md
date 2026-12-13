@@ -71,7 +71,7 @@ Every Swift file passes `swiftc -parse` (syntax only).
 - **Hotkey**: fixed ⌘⇧Space, not user-configurable.
 - **Folders**: the five defaults; no UI to add/rename folders. The model's folder
   choice is a fixed enum.
-- **Learning real durations** from history: not built.
+- **Learning real durations** from history: built as a quiet suggestion only (see "Learning real durations" below).
 - **No unit test target** in Xcode; only `LogicChecks/`.
 
 ## Things most likely to need a fix on first build
@@ -615,3 +615,35 @@ the pure logic; run `LogicChecks/run.sh` on the Mac first.
   setting `yapi.lastOpened` back with `defaults write`) without relaunching.
 - That auto-rest from the main context updates Today and the list right away.
 - That the main window still never opens by itself (nothing here opens it).
+
+## Learning real durations
+
+Research brief §1.1: log how long things really take and suggest durations later, locally.
+
+- **Real time, not wall clock.** Ticking a task now records `actualMinutes` from the
+  focus sessions on that task (sessions that ended after the guess, if there was one).
+  With no focus time it uses the time since the guess only when that is under 4 hours
+  and on the same calendar day; otherwise it records nothing (0). Before, a 30-minute
+  guess on Monday ticked on Wednesday recorded about 2880 minutes. Tasks with focus
+  time but no guess now also record `actualMinutes`, so there is more to learn from.
+- **Median, not mean.** The "Your guesses vs actual" insight uses the median of
+  actual/guess ratios and skips tasks with no real time, so one odd task can't flip it.
+- **Suggestion.** "Guess how long" shows "Similar tasks took about N min" with a
+  "Use this" button once at least 3 finished tasks share a kind (first verb-ish word
+  plus folder, Latin letters only). Median, rounded to 5, kept to 5 to 180. It only
+  fills the guess when tapped. `duration` and `durationWasStated` are never touched,
+  so Yapi still never invents a duration.
+- No new SwiftData fields. Pure logic in `Core/Methods/DurationLearning.swift`,
+  checked in `LogicChecks`. Insight copy moved to `Copy.swift`; `petCheering` and
+  `pomodoroTimeUp` lost their exclamation marks.
+
+Check on a Mac:
+- It builds (`@Query(filter: #Predicate<TaskItem> { $0.completed && $0.actualMinutes > 0 })`
+  in `EstimateEntryView`, and `TaskItem.complete()` reading `focusSessions`).
+- Guess 20 min, run a focus session on that task, tick it: `actualMinutes` matches the
+  focus minutes. Guess, wait past midnight with no focus, tick it: nothing recorded.
+- After 3 finished "write" tasks in one folder, "Guess how long" on a new "write" task
+  in that folder shows the suggestion, and "Use this" only changes the stepper.
+- Old data recorded under the wall-clock rule stays as it was; the median keeps those
+  outliers from flipping the insight; the suggestion skips any 4 hours or more with no
+  focus session.
