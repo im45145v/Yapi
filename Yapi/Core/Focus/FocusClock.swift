@@ -78,4 +78,11 @@ enum FocusClock {
         }
         return .close(actualSeconds: creditedSeconds(start: start, planned: planned, now: now))
     }
+
+    /// Undo of a tick that ended a running session: whether that session may
+    /// run again. Not when it is gone (deleted), still open (nothing ended
+    /// it), or another session runs now (never two at once).
+    static func canResumeAfterUndo(sessionGone: Bool, sessionOpen: Bool, otherRunning: Bool) -> Bool {
+        !sessionGone && !sessionOpen && !otherRunning
+    }
 }

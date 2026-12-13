@@ -102,6 +102,18 @@ enum FolderRules {
 
     static func canAdd(count: Int) -> Bool { count < maxFolders }
 
+    /// The model key a folder named `name` takes when it has none: the key of
+    /// the default folder with that name, when no other folder uses it. So a
+    /// folder named "Work" is the model's "work" folder whether it was seeded,
+    /// made before keys existed, or made again after the default was removed.
+    /// Nil when it already has a key, the name is not a default's, or the key
+    /// is taken (a renamed default keeps it).
+    static func modelKeyToGive(name: String, current: String?, takenKeys: Set<String>) -> String? {
+        guard current == nil, let key = FolderSeed.defaultNamed(cleanName(name))?.modelKey,
+              !takenKeys.contains(key) else { return nil }
+        return key
+    }
+
     /// "gym, Run ,yoga\nrun" → ["gym", "run", "yoga"]. Lowercased, trimmed,
     /// inner spaces kept ("case study"), duplicates and blanks dropped.
     static func parseKeywords(_ text: String) -> [String] {

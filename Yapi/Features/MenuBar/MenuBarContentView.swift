@@ -63,6 +63,9 @@ struct MenuBarContentView: View {
     @State private var justDone: String?
     @State private var hoveringFocus = false
     @State private var showMore = false
+    // The menu bar window and the last counted visit. A class, so updating
+    // them never redraws the view.
+    @State private var menuWindow = MenuWindowBox()
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -70,18 +73,32 @@ struct MenuBarContentView: View {
         }
         .padding(10)
         .frame(width: 260)
-        // Opening the menu bar window is a visit: checks the gap (welcome
-        // back) before recording it, and after a nap the pet wakes and says
-        // hello once. Never opens the main window.
-        .onAppear {
-            hotkeyDisplay = Self.registeredHotkey.display
-            appState.noteEngagement()
-            companion.noteVisit()
-            FirstThingStore.clearIfStale(context: modelContext)
+        // Which window this view sits in, so only that window becoming key
+        // counts below. Reads only; never opens or shows a window.
+        .background(HostWindowReader { menuWindow.window = $0 })
+        // Opening the menu bar window is a visit. onAppear covers the first
+        // open; the menu bar window can stay alive between opens, so its
+        // becoming key covers every later one (see MenuBarVisit).
+        .onAppear { noteVisit() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
+            guard let window = note.object as? NSWindow, let mine = menuWindow.window, window === mine else { return }
+            noteVisit()
         }
         .onReceive(NotificationCenter.default.publisher(for: .yapiHotkeyChanged)) { _ in
             hotkeyDisplay = Self.registeredHotkey.display
         }
+    }
+
+    /// A visit: checks the gap (welcome back) before recording it, and after
+    /// a nap the pet wakes and says hello once. onAppear and the window
+    /// becoming key on the same open count once. Never opens the main window.
+    private func noteVisit(now: Date = Date()) {
+        hotkeyDisplay = Self.registeredHotkey.display
+        guard MenuBarVisit.isNewOpen(lastCounted: menuWindow.lastVisit, now: now) else { return }
+        menuWindow.lastVisit = now
+        appState.noteEngagement(now: now)
+        companion.noteVisit(now: now)
+        FirstThingStore.clearIfStale(context: modelContext, now: now)
     }
 
     /// First untimed task for today (or captured today), so the menu still
