@@ -615,3 +615,45 @@ the pure logic; run `LogicChecks/run.sh` on the Mac first.
   setting `yapi.lastOpened` back with `defaults write`) without relaunching.
 - That auto-rest from the main context updates Today and the list right away.
 - That the main window still never opens by itself (nothing here opens it).
+
+## 13 Dec 2026: change the capture shortcut (branch yapi-v2-hotkey). NOT Mac-compiled yet
+
+- **Settings > General** has a "Capture shortcut" row in place of the old
+  read-only line. It shows the current shortcut (default ⇧⌘Space, written in
+  Apple's ⌃⌥⇧⌘ order), a **Change** button and a **Reset** button. Change
+  listens for the next key press with ⌘, ⌥ or ⌃ through an NSEvent local
+  monitor (Yapi's own window only, so no Accessibility permission). Esc or
+  Cancel stops listening. A plain key or Shift and a key is ignored and it
+  keeps listening; the caption says what to hold.
+- While listening, the current shortcut is unregistered, so it can be picked
+  again, and registered again on Cancel.
+- **AppDelegate** reads `yapi.hotkey.keyCode` and `yapi.hotkey.modifiers`
+  (Carbon key code and modifier mask) at launch. `changeHotkey(to:)` does
+  UnregisterEventHotKey then RegisterEventHotKey; if registration fails, the
+  old one is registered again, nothing is saved, and Settings shows "That
+  shortcut is in use. Kept the old one." It also watches UserDefaults, so a
+  backup restored with Replace re-registers without a relaunch. If a saved
+  shortcut can't be registered at launch, the default is used for that run.
+- The default is stored as nothing at all (Reset clears both keys).
+- The menu bar's Speak row and the Quick capture button hints show the
+  current shortcut instead of a fixed string.
+- **`Core/Shortcuts/HotkeyShortcut.swift`** (Foundation only): key code and
+  Carbon mask, the default, validation (needs ⌘, ⌥ or ⌃; modifier keys alone
+  and Esc are refused), display string, key names for letters, digits,
+  Space, Return, Tab, F1-F12 and arrows (others read "Key N"), Carbon bits to
+  and from symbols, encode/decode and load/save. LogicChecks cover all of it.
+
+### Check on a Mac
+
+- Settings > General > Capture shortcut > Change, press ⌃⌥K. The row shows
+  ⌃⌥K and the menu bar's Speak row shows it too.
+- Switch to another app (Safari, Finder) and press ⌃⌥K: the capture bar
+  opens. ⇧⌘Space no longer does anything in Yapi.
+- Change, then press a plain letter: nothing changes and it keeps listening.
+  Esc stops listening and the old shortcut still works.
+- Reset: the row shows ⇧⌘Space again and that works from another app.
+- A taken combo: pick one another app already holds (for example ⌘Space if
+  Spotlight has it, or ⌘Tab). Settings shows "That shortcut is in use. Kept
+  the old one." and the old shortcut still works. (macOS doesn't always
+  refuse a combo another app uses, so this may need a few tries to see.)
+- Quit and reopen Yapi: the changed shortcut still works.

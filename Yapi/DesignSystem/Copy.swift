@@ -44,8 +44,8 @@ enum Copy {
     static let capturePlaceholder = "Type or speak. Messy is fine."
     static let captureButton = "Save"
     static let captureSaved = "Saved"
-    static let hotkeyDisplay = "⌘⇧Space"
-    static let captureHotkeyHint = "⌘⇧Space · Esc to close"
+    /// The current capture shortcut, then how to close.
+    static let captureHotkeyHintFormat = "%@ · Esc to close"
     static let captureSpeechButton = "Speak"
     static let captureSpeechRecording = "Listening… click to stop"
     static let captureNoTime = "Any time"
@@ -303,7 +303,12 @@ enum Copy {
 
     // MARK: - Settings
     static let settingsGeneral = "General"
-    static let settingsHotkey = "Quick capture"
+    static let settingsCaptureShortcut = "Capture shortcut"
+    static let settingsCaptureShortcutChange = "Change"
+    static let settingsCaptureShortcutReset = "Reset"
+    static let settingsCaptureShortcutListening = "Press the new shortcut"
+    static let settingsCaptureShortcutListeningHelp = "Hold ⌘, ⌥ or ⌃ with a key. Esc cancels."
+    static let settingsCaptureShortcutInUse = "That shortcut is in use. Kept the old one."
     static let settingsLaunchAtLogin = "Open Yapi when I log in"
     static let settingsLoginItemProblem = "macOS didn't allow that right now. You can add Yapi in System Settings → General → Login Items."
     static let settingsPet = "Show the companion"
