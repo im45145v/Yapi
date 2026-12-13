@@ -263,7 +263,7 @@ struct DayTimelineView: View {
                 Label(Copy.menuBarQuickCapture, systemImage: "plus")
             }
             .buttonStyle(SoftButtonStyle())
-            .help(Copy.captureHotkeyHint)
+            .help(String(format: Copy.captureHotkeyHintFormat, HotkeyShortcut.current.display))
         }
     }
 

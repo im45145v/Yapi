@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ProcessInfo.processInfo.disableAutomaticTermination("Yapi is in the menu bar")
 
         registerGlobalHotkey()
+        watchHotkeyDefaults()
         installEscMonitor()
         watchMenus()
         ylog("Yapi: launched, hotkey ref \(hotKeyRef != nil)")
@@ -86,7 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         UsageTracker.shared.flush()
-        if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
+        unregisterHotkey()
         if let hotKeyHandler { RemoveEventHandler(hotKeyHandler) }
     }
 
@@ -141,7 +142,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var mainWindowRequested = false
     func noteMainWindowRequested() { mainWindowRequested = true }
 
-    // MARK: - Global hotkey (Cmd+Shift+Space)
+    // MARK: - Global hotkey (Cmd+Shift+Space unless changed in Settings)
+
+    /// The shortcut that is registered now (or was, while Settings records a new one).
+    private(set) var currentHotkey = HotkeyShortcut.default
 
     /// Carbon hotkeys need no Accessibility permission and work in the sandbox.
     private func registerGlobalHotkey() {
@@ -155,16 +159,97 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return noErr
         }, 1, &eventType, selfPointer, &hotKeyHandler)
 
+        let saved = HotkeyShortcut.load(from: .standard)
+        if registerHotkey(saved) == noErr {
+            currentHotkey = saved
+        } else if saved != .default, registerHotkey(.default) == noErr {
+            // The saved one can't be had right now; the default still works.
+            currentHotkey = .default
+        } else {
+            currentHotkey = saved
+        }
+    }
+
+    /// The stored shortcut as last seen, so only a real change is acted on.
+    private var lastStoredHotkey = HotkeyShortcut.default
+
+    /// Settings calls changeHotkey directly. This also catches the stored
+    /// pair changing some other way (a backup restored with Replace).
+    private func watchHotkeyDefaults() {
+        lastStoredHotkey = HotkeyShortcut.load(from: .standard)
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.storedHotkeyMaybeChanged()
+        }
+    }
+
+    private func storedHotkeyMaybeChanged() {
+        let stored = HotkeyShortcut.load(from: .standard)
+        guard stored != lastStoredHotkey else { return }
+        lastStoredHotkey = stored
+        guard stored != currentHotkey else { return }
+        if !changeHotkey(to: stored) {
+            ylog("Yapi: stored hotkey \(stored.display) not available, kept \(currentHotkey.display)")
+        }
+    }
+
+    /// Registers one shortcut. Only replaces hotKeyRef when it worked.
+    @discardableResult
+    private func registerHotkey(_ shortcut: HotkeyShortcut) -> OSStatus {
         let hotKeyID = EventHotKeyID(signature: OSType(0x5941_5049), id: 1) // 'YAPI'
-        let status = RegisterEventHotKey(UInt32(kVK_Space), UInt32(cmdKey | shiftKey), hotKeyID, GetApplicationEventTarget(), 0, &hotKeyRef)
-        ylog("Yapi: RegisterEventHotKey status \(status) (0 is ok)")
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(shortcut.keyCode, shortcut.modifiers, hotKeyID, GetApplicationEventTarget(), 0, &ref)
+        ylog("Yapi: RegisterEventHotKey \(shortcut.display) status \(status) (0 is ok)")
+        if status == noErr, let ref {
+            hotKeyRef = ref
+            return noErr
+        }
+        return status == noErr ? OSStatus(eventNotHandledErr) : status
+    }
+
+    private func unregisterHotkey() {
+        if let hotKeyRef {
+            UnregisterEventHotKey(hotKeyRef)
+            self.hotKeyRef = nil
+        }
+    }
+
+    /// Settings is recording a new shortcut: let the current one through as a
+    /// plain key press, so it can be picked again.
+    func pauseHotkey() {
+        unregisterHotkey()
+    }
+
+    /// Recording ended without a change.
+    func resumeHotkey() {
+        guard hotKeyRef == nil else { return }
+        registerHotkey(currentHotkey)
+    }
+
+    /// Swaps the capture shortcut. If the new one can't be registered (taken,
+    /// or not allowed), the old one goes back and nothing is saved.
+    func changeHotkey(to shortcut: HotkeyShortcut) -> Bool {
+        guard shortcut.isValid else {
+            resumeHotkey()
+            return false
+        }
+        let old = currentHotkey
+        unregisterHotkey()
+        if registerHotkey(shortcut) == noErr {
+            currentHotkey = shortcut
+            shortcut.save(to: .standard)
+            NotificationCenter.default.post(name: .yapiHotkeyChanged, object: nil)
+            return true
+        }
+        registerHotkey(old)
+        return false
     }
 
     // MARK: - Capture panel
 
-    /// ⌘⇧Space: opens the bar (listening, by default). Pressed again while
-    /// it's open, it cancels: closing tears the view down, which stops the mic
-    /// and drops anything not yet saved.
+    /// The capture shortcut (⌘⇧Space unless changed in Settings): opens the
+    /// bar (listening, by default). Pressed again while it's open, it cancels:
+    /// closing tears the view down, which stops the mic and drops anything
+    /// not yet saved.
     func toggleCapturePanel() {
         ylog("Yapi: hotkey, panel visible=\(capturePanel?.isVisible == true)")
         if let panel = capturePanel, panel.isVisible {
@@ -665,6 +750,7 @@ extension Notification.Name {
     static let yapiOpenMain = Notification.Name("yapi.openMain")
     static let yapiCaptureEscape = Notification.Name("yapi.captureEscape")
     static let yapiCaptureDebugUndo = Notification.Name("yapi.captureDebugUndo")
+    static let yapiHotkeyChanged = Notification.Name("yapi.hotkeyChanged")
 }
 
 /// A floating panel that can take keyboard focus and closes on Esc.
