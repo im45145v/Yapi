@@ -1017,6 +1017,8 @@ struct CaptureView: View {
             recordIDs.append(record.id)
         }
         try? modelContext.save()
+        // A saved capture is a visit (the bar is often the only way in).
+        AppState.shared.noteEngagement()
         CaptureDraft.clear()
         draftOffer = nil
         if madeHabit { HabitReminderScheduler.shared.refresh() }

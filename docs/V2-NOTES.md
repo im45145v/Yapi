@@ -575,3 +575,43 @@ the pure logic; run `LogicChecks/run.sh` on the Mac first.
 - Rename and remove on real data: tasks and habits follow; Today, List,
   Calendar and the capture bar's folder chip show the new name and colour.
 - A capture right after adding a folder lands in it by its words.
+
+## 13 Dec 2026: welcome back after a real gap (branch yapi-v2-return). NOT Mac-compiled yet
+
+- **Problem**: the gap was only measured at process launch, and "last
+  opened" was only written at launch and when the main window appeared.
+  With launch at login Yapi runs for weeks, so a 5 day absence never showed
+  the welcome back card. The gap also counted 24 hour periods, so Mon 23:00
+  to Wed 01:00 was 1 day (no card). Auto-rest of stale undated tasks only
+  ran at launch.
+- **Now**: `AppState.noteEngagement()` runs on every visit: the menu bar
+  window appearing, the main window appearing, and a capture being saved
+  from the bar. It compares the last visit with now **before** recording the
+  new one (same `yapi.lastOpened` key), counting calendar days (start of day
+  to start of day), and sets `showingReturnCard` for a gap of 2+ days. It
+  never opens a window: the card waits in Today, and the existing quiet
+  "Welcome back" line shows in the menu bar until he presses Continue on the
+  card. Launch still checks the gap but no longer records a visit, because a
+  launch at login isn't him using Yapi.
+- **Auto-rest** still runs at launch and now also on the first visit of each
+  calendar day. Same rule (undated, untouched for more than 14 days), still
+  nothing deleted. It only saves when something changed.
+- **`Core/Ranking/ReturnLogic.swift`** (Foundation only): `isReturn`,
+  `isFirstEngagementOfDay`, `shouldRest`, `ReturnCandidate` with the score
+  moved out of `RankingService` (same weights: real deadlines, then people
+  waiting, then recently touched, plus returns), and `top(_:max:)` with a
+  stable tie-break (newer `createdAt` first, then id). `RankingService` maps
+  `TaskItem` to `ReturnCandidate`. LogicChecks cover the gap cases, ranking,
+  the cap of 3 and resting.
+
+### Needs checking on a Mac
+
+- Whether `MenuBarContentView.onAppear` fires on **each** open of the
+  MenuBarExtra window (`.window` style), or only the first. If only the
+  first, a long absence with the app running is still caught by a saved
+  capture or the main window, but the menu bar line would lag; a fix would
+  be to listen for the extra's window becoming key.
+- That the card shows in Today after leaving the clock forward 2+ days (or
+  setting `yapi.lastOpened` back with `defaults write`) without relaunching.
+- That auto-rest from the main context updates Today and the list right away.
+- That the main window still never opens by itself (nothing here opens it).
