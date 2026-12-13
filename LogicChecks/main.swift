@@ -579,6 +579,48 @@ let oldFolderJSON = ##"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"Work
 let oldFolder = try? JSONDecoder().decode(YapiBackup.FolderDTO.self, from: Data(oldFolderJSON.utf8))
 check(oldFolder?.name == "Work" && oldFolder?.modelKey == nil, "old backup folder still decodes")
 
+// Return after a gap (ReturnLogic): calendar days, ranking, resting
+var retCal = Calendar(identifier: .gregorian)
+retCal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+func retDate(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+    retCal.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))!
+}
+let retMon2300 = retDate(7, 23)   // Monday 7 Dec 2026, 23:00 IST
+let retWed0800 = retDate(9, 8)
+let retMon0900 = retDate(7, 9)
+let retTue2000 = retDate(8, 20)
+check(!ReturnLogic.isReturn(lastEngaged: nil, now: retWed0800, calendar: retCal, minDays: 2), "return: no record of a visit gives no card")
+check(ReturnLogic.isReturn(lastEngaged: retMon2300, now: retWed0800, calendar: retCal, minDays: 2), "return: Mon 23:00 to Wed 08:00 gives a card")
+check(ReturnLogic.isReturn(lastEngaged: retMon2300, now: retDate(9, 1), calendar: retCal, minDays: 2), "return: Mon 23:00 to Wed 01:00 counts calendar days")
+check(!ReturnLogic.isReturn(lastEngaged: retMon0900, now: retTue2000, calendar: retCal, minDays: 2), "return: Mon 09:00 to Tue 20:00 gives none")
+check(!ReturnLogic.isReturn(lastEngaged: retWed0800, now: retMon2300, calendar: retCal, minDays: 2), "return: a visit later than now gives none")
+check(ReturnLogic.isFirstEngagementOfDay(lastEngaged: retMon2300, now: retDate(8, 0, 5), calendar: retCal), "return: first visit after midnight is a new day")
+check(!ReturnLogic.isFirstEngagementOfDay(lastEngaged: retMon0900, now: retMon2300, calendar: retCal), "return: same day is not a new day")
+
+let retNow = retDate(9, 10)
+let retDueToday = ReturnCandidate(id: UUID(), day: retDate(9, 0), hasPeople: true, lastTouchedAt: retDate(1, 12), returnCount: 0, createdAt: retDate(1, 12), now: retNow, calendar: retCal)
+let retFresh = ReturnCandidate(id: UUID(), day: nil, hasPeople: false, lastTouchedAt: retDate(9, 9), returnCount: 0, createdAt: retDate(9, 9), now: retNow, calendar: retCal)
+check(retDueToday.dayOffset == 0 && retFresh.dayOffset == nil, "return: day offsets \(String(describing: retDueToday.dayOffset))")
+check(retDueToday.score > retFresh.score, "return: due today with a person outranks a fresh undated task")
+var retMany: [ReturnCandidate] = [retFresh, retDueToday]
+for i in 0..<6 {
+    retMany.append(ReturnCandidate(id: UUID(), day: nil, hasPeople: i % 2 == 0, lastTouchedAt: retDate(2 + i, 9), returnCount: i, createdAt: retDate(2 + i, 9), now: retNow, calendar: retCal))
+}
+let retTop = ReturnLogic.top(retMany, max: 3)
+check(retTop.count == 3, "return: top never gives more than 3 (\(retTop.count))")
+check(retTop.first?.id == retDueToday.id, "return: due today with a person comes first")
+check(ReturnLogic.top(retMany, max: 10).count == retMany.count, "return: top with room returns all")
+check(ReturnLogic.top([], max: 3).isEmpty, "return: nothing open gives nothing")
+let retTwinA = ReturnCandidate(id: UUID(), dayOffset: nil, hasPeople: false, daysSinceTouched: 3, returnCount: 0, createdAt: retDate(1, 9))
+let retTwinB = ReturnCandidate(id: UUID(), dayOffset: nil, hasPeople: false, daysSinceTouched: 3, returnCount: 0, createdAt: retDate(2, 9))
+check(ReturnLogic.top([retTwinA, retTwinB], max: 1).first?.id == retTwinB.id && ReturnLogic.top([retTwinB, retTwinA], max: 1).first?.id == retTwinB.id, "return: ties break on createdAt, whatever the input order")
+
+let retTouched = retDate(1, 9)
+let retLater = retTouched.addingTimeInterval(15 * 24 * 60 * 60)
+check(ReturnLogic.shouldRest(lastTouched: retTouched, isDated: false, now: retLater, threshold: ReturnLogic.staleThreshold), "rest: undated task untouched 15 days rests")
+check(!ReturnLogic.shouldRest(lastTouched: retTouched, isDated: true, now: retLater, threshold: ReturnLogic.staleThreshold), "rest: a dated task never rests")
+check(!ReturnLogic.shouldRest(lastTouched: retTouched, isDated: false, now: retTouched.addingTimeInterval(13 * 24 * 60 * 60), threshold: ReturnLogic.staleThreshold), "rest: 13 days is not stale yet")
+
 // App cues for When / I'll plans
 let cueApps = ["Xcode", "Safari"]
 check(CueMatcher.appCue(fromCue: "I open Xcode", installedApps: cueApps) == "Xcode", "cue: I open Xcode")
