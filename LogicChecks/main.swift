@@ -552,7 +552,7 @@ check(FolderCatalog.current.count == FolderSeed.all.count, "empty catalog falls 
 FolderCatalog.reset()
 
 // Older backups have no modelKey on folders.
-let oldFolderJSON = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"Work","colorHex":"#E9A86A","iconName":"briefcase.fill","keywords":["job"],"sortOrder":1}"#
+let oldFolderJSON = ##"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"Work","colorHex":"#E9A86A","iconName":"briefcase.fill","keywords":["job"],"sortOrder":1}"##
 let oldFolder = try? JSONDecoder().decode(YapiBackup.FolderDTO.self, from: Data(oldFolderJSON.utf8))
 check(oldFolder?.name == "Work" && oldFolder?.modelKey == nil, "old backup folder still decodes")
 
