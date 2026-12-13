@@ -142,13 +142,38 @@ final class TaskItem {
             countedInDoneTally = true
             CompanionStore.recordDone()
         }
+        let now = Date()
         completed = true
-        completedAt = Date()
-        // Time estimation practice: how long it really took since his guess.
-        if estimatedMinutes > 0, actualMinutes == 0, let guessedAt = estimateRecordedAt {
-            actualMinutes = MethodsLogic.actualMinutes(from: guessedAt, to: completedAt ?? Date())
+        completedAt = now
+        // How long it really took: focus time on this task first, else the
+        // time since his guess when that is short and on the same day. Left at
+        // 0 when Yapi can't tell, so a Monday guess ticked on Wednesday never
+        // counts as two days of work. Only `actualMinutes` is written here;
+        // `duration` and `durationWasStated` are never touched.
+        if actualMinutes == 0 {
+            let guessedAt: Date? = estimatedMinutes > 0 ? estimateRecordedAt : nil
+            let spans: [DurationLearning.FocusSpan] = focusSessions.map { session in
+                DurationLearning.FocusSpan(start: session.startTime, end: session.endTime, seconds: session.actualDuration)
+            }
+            let focus = DurationLearning.focusSeconds(spans, since: guessedAt, now: now)
+            actualMinutes = DurationLearning.actualMinutes(guessedAt: guessedAt, completedAt: now, focusSeconds: focus) ?? 0
         }
         touch()
+    }
+
+    /// "Similar tasks took about N min", from his own finished tasks. Only a
+    /// suggestion to tap; never applied to a task by itself.
+    static func suggestedMinutes(for title: String, folder: String?, among tasks: [TaskItem]) -> Int? {
+        guard let key = DurationLearning.kindKey(title: title, folder: folder) else { return nil }
+        let history: [DurationLearning.Sample] = tasks.compactMap { (t: TaskItem) -> DurationLearning.Sample? in
+            guard t.completed, t.actualMinutes > 0,
+                  let k = DurationLearning.kindKey(title: t.title, folder: t.inferredFolder) else { return nil }
+            // 4 hours or more with no focus session can only be an old
+            // guess-to-tick wall clock from before this rule; skip it.
+            if t.focusSessions.isEmpty && TimeInterval(t.actualMinutes * 60) >= DurationLearning.maxWallClockSeconds { return nil }
+            return DurationLearning.Sample(key: k, minutes: t.actualMinutes)
+        }
+        return DurationLearning.suggestedMinutes(key: key, history: history)
     }
 
     func reopen() {
