@@ -157,6 +157,7 @@ struct HabitRiverRow: View {
             RoundedRectangle(cornerRadius: DesignTokens.CornerRadius.md, style: .continuous)
                 .strokeBorder(DesignTokens.Colors.success.opacity(0.3), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
         )
+        .opacity(past ? 0.75 : 1) // past ones fade like past tasks, never red
         .help(habit.rawInput.isEmpty ? habit.title : String(format: Copy.habitFromWords, habit.rawInput))
         .modifier(HabitMenu(habit: habit, editing: $editing, day: day))
         .sheet(isPresented: $editing) { HabitEditorSheet(habit: habit) }
