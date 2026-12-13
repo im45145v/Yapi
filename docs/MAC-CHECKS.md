@@ -58,7 +58,7 @@ Bundle id: `com.yapi.Yapi`.
 - [ ] Reset: the row and the Speak row show ⇧⌘Space and it works from another app. (#12, #19)
 - [ ] On test data: quit Yapi, run `defaults write ~/Library/Containers/com.yapi.Yapi/Data/Library/Preferences/com.yapi.Yapi yapi.hotkey.keyCode -int 9` and the same with `yapi.hotkey.modifiers -int 256` (⌘V), launch: ⌘V still pastes, ⇧⌘Space opens capture, the menu bar shows ⇧⌘Space. (#19)
 - [ ] On test data: give another app ⇧⌘Space as its shortcut, set Yapi's shortcut to ⌘V the same way, launch Yapi: the Speak row shows no shortcut and Settings shows "None". Change to ⌃⌥K: it works and both rows show it. (#25)
-- [ ] On test data: capture "I finished <task>", delete that task in Today (right click, Delete), then press Undo last capture in the menu bar: no crash, and the row goes. Same with "skip <habit> today" and Delete habit. (#PR)
+- [ ] On test data: capture "I finished <task>", delete that task in Today (right click, Delete), then press Undo last capture in the menu bar: no crash, and the row goes. Same with "skip <habit> today" and Delete habit. (#26)
 
 ## 4. Menu bar window
 

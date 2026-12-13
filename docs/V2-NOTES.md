@@ -1371,7 +1371,7 @@ Check on a Mac:
 - Hold ⇧⌘Space in another app, save ⌘V as Yapi's shortcut with `defaults`,
   launch: no shortcut on the Speak row, "None" in Settings; Change works.
 
-## 13 Dec 2026: runtime safety pass (branch yapi-v2-runtime-safety). NOT Mac-compiled yet
+## 13 Dec 2026: runtime safety pass (branch yapi-v2-runtime-safety, #26). NOT Mac-compiled yet
 
 A read-through for things that compile but stop the app when it runs: every
 `#Predicate`, `@Query` and `FetchDescriptor`, force unwraps and `fatalError`,
