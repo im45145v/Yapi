@@ -1,0 +1,128 @@
+import SwiftUI
+import AppKit
+
+/// Settings > General: the global capture shortcut, with Change and Reset.
+struct CaptureShortcutSettingsRow: View {
+    @StateObject private var recorder = HotkeyRecorder()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text(Copy.settingsCaptureShortcut)
+                Spacer()
+                if recorder.isRecording {
+                    Text(Copy.settingsCaptureShortcutListening)
+                        .foregroundStyle(DesignTokens.Colors.accent)
+                    Button(Copy.cancel) { recorder.cancel() }
+                } else {
+                    Text(recorder.current.display)
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    Button(Copy.settingsCaptureShortcutChange) { recorder.start() }
+                    Button(Copy.settingsCaptureShortcutReset) { recorder.reset() }
+                        .disabled(recorder.current == .default)
+                }
+            }
+            if recorder.isRecording {
+                Text(Copy.settingsCaptureShortcutListeningHelp)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+            }
+            if let message = recorder.message {
+                Text(message)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.warm)
+            }
+        }
+        .onAppear { recorder.refresh() }
+        .onDisappear { recorder.cancel() }
+    }
+}
+
+/// Records the next key press with ⌘, ⌥ or ⌃ through a local key monitor
+/// (Yapi's own windows only, so no Accessibility permission). Esc cancels.
+@MainActor
+final class HotkeyRecorder: ObservableObject {
+    @Published private(set) var current: HotkeyShortcut
+    @Published private(set) var isRecording = false
+    @Published private(set) var message: String?
+    private var monitor: Any?
+
+    init() {
+        current = AppDelegate.shared?.currentHotkey ?? HotkeyShortcut.current
+    }
+
+    func refresh() {
+        guard !isRecording else { return }
+        current = AppDelegate.shared?.currentHotkey ?? HotkeyShortcut.current
+    }
+
+    func start() {
+        guard !isRecording else { return }
+        message = nil
+        isRecording = true
+        // While recording, the current shortcut is a plain key press, so it can be picked again.
+        AppDelegate.shared?.pauseHotkey()
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let keyCode = event.keyCode
+            let flags = event.modifierFlags
+            let consumed: Bool = MainActor.assumeIsolated {
+                self?.handle(keyCode: keyCode, flags: flags) ?? false
+            }
+            return consumed ? nil : event
+        }
+    }
+
+    func cancel() {
+        guard isRecording else { return }
+        stopMonitor()
+        AppDelegate.shared?.resumeHotkey()
+    }
+
+    func reset() {
+        apply(.default)
+    }
+
+    /// True when the key press was used here (and should go no further).
+    private func handle(keyCode: UInt16, flags: NSEvent.ModifierFlags) -> Bool {
+        guard isRecording else { return false }
+        if UInt32(keyCode) == HotkeyShortcut.escapeKeyCode {
+            cancel()
+            return true
+        }
+        let shortcut = HotkeyShortcut(keyCode: UInt32(keyCode), modifiers: Self.carbonModifiers(flags))
+        // Not a usable shortcut (no ⌘, ⌥ or ⌃): keep listening. The help line says what to hold.
+        guard shortcut.isValid else { return true }
+        stopMonitor()
+        apply(shortcut)
+        return true
+    }
+
+    private func apply(_ shortcut: HotkeyShortcut) {
+        if let delegate = AppDelegate.shared {
+            let changed = delegate.changeHotkey(to: shortcut)
+            current = delegate.currentHotkey
+            message = changed ? nil : Copy.settingsCaptureShortcutInUse
+        } else {
+            shortcut.save(to: .standard)
+            current = shortcut
+            message = nil
+        }
+    }
+
+    private func stopMonitor() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        isRecording = false
+    }
+
+    /// NSEvent modifier flags to Carbon's mask (⌘ 0x0100, ⇧ 0x0200, ⌥ 0x0800, ⌃ 0x1000).
+    static func carbonModifiers(_ flags: NSEvent.ModifierFlags) -> UInt32 {
+        let f = flags.intersection(.deviceIndependentFlagsMask)
+        return HotkeyShortcut.carbonModifiers(
+            command: f.contains(.command),
+            option: f.contains(.option),
+            control: f.contains(.control),
+            shift: f.contains(.shift)
+        )
+    }
+}
