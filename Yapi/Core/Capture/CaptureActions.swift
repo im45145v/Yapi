@@ -40,6 +40,7 @@ enum CaptureActions {
             task.complete()
             NotificationService.shared.cancelReminders(for: task)
             return Outcome(label: text, icon: "checkmark.circle.fill", revert: {
+                guard !CaptureActions.isGone(task) else { return }
                 task.reopen()
                 NotificationService.shared.scheduleReminders(for: task)
                 if let focusing {
@@ -51,6 +52,7 @@ enum CaptureActions {
             if !wasDone { habit.toggle(on: now) }
             HabitReminderScheduler.shared.refresh()
             return Outcome(label: text, icon: "checkmark.circle.fill", revert: {
+                guard !CaptureActions.isGone(habit) else { return }
                 if !wasDone && habit.isDone(on: now) { habit.toggle(on: now) }
                 HabitReminderScheduler.shared.refresh()
             })
@@ -64,6 +66,7 @@ enum CaptureActions {
             task.touch()
             NotificationService.shared.scheduleReminders(for: task)
             return Outcome(label: text, icon: "arrow.turn.down.right", revert: {
+                guard !CaptureActions.isGone(task) else { return }
                 task.scheduledDate = oldDate
                 task.scheduledTime = oldTime
                 task.isResting = oldRest
@@ -74,6 +77,7 @@ enum CaptureActions {
             habit.setSkipped(true, on: now)
             HabitReminderScheduler.shared.refresh()
             return Outcome(label: text, icon: "moon.zzz", revert: {
+                guard !CaptureActions.isGone(habit) else { return }
                 habit.setSkipped(was, on: now)
                 HabitReminderScheduler.shared.refresh()
             })
@@ -83,6 +87,7 @@ enum CaptureActions {
             task.moveToTomorrow()
             NotificationService.shared.scheduleReminders(for: task)
             return Outcome(label: text, icon: "moon.zzz", revert: {
+                guard !CaptureActions.isGone(task) else { return }
                 task.scheduledDate = oldDate
                 task.scheduledTime = oldTime
                 NotificationService.shared.scheduleReminders(for: task)
@@ -90,6 +95,14 @@ enum CaptureActions {
         default:
             return Outcome(label: String(format: Copy.actionNotFound, command.query), icon: "questionmark.circle", revert: nil)
         }
+    }
+
+    /// True when the task or habit was deleted after the change (from Today
+    /// or Habits) while Undo was still offered. Its undo then has nothing to
+    /// put back, and reading or writing a deleted model stops the app. Same
+    /// check as FocusSessions.resumeAfterUndo.
+    nonisolated static func isGone<M: PersistentModel>(_ model: M) -> Bool {
+        model.isDeleted || model.modelContext == nil
     }
 
     private static func label(_ command: CaptureCommand, target: Target, now: Date) -> String {

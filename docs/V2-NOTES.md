@@ -1370,3 +1370,55 @@ Check on a Mac:
   everything as JSON: no flexible timer session.
 - Hold ⇧⌘Space in another app, save ⌘V as Yapi's shortcut with `defaults`,
   launch: no shortcut on the Speak row, "None" in Settings; Change works.
+
+## 13 Dec 2026: runtime safety pass (branch yapi-v2-runtime-safety). NOT Mac-compiled yet
+
+A read-through for things that compile but stop the app when it runs: every
+`#Predicate`, `@Query` and `FetchDescriptor`, force unwraps and `fatalError`,
+array subscripts and ranges, `String(format:)` against the strings in
+`Copy.swift`, main-thread rules in background callbacks, the Carbon hotkey
+and `NSEvent` monitors, UserDefaults casts, `Info.plist` usage strings.
+One real risk was found and fixed.
+
+- **Undo of a capture action after that task or habit was deleted.** "I
+  finished X", "move X to tomorrow" and "skip Y today" keep an undo that holds
+  the task or habit itself, for the capture bar's Undo and the menu bar's
+  "Undo last capture" (10 minutes). Delete all and Replace import already
+  clear it (#25), but deleting just that task in Today, or that habit in
+  Habits, did not: pressing Undo then ran `task.reopen()` or
+  `habit.toggle(on:)` on a deleted model, which SwiftData can stop the app
+  for. Each undo in `CaptureActions` now first checks
+  `CaptureActions.isGone(_:)` (`isDeleted`, or no `modelContext`, the same
+  check as `FocusSessions.resumeAfterUndo`) and does nothing for a deleted
+  item. Nothing changes for an item that still exists. New tasks a capture
+  made were already safe: their undo finds them by id.
+
+Checked and left alone, with the reason:
+- Predicates only compare stored properties with captured plain values (Bool,
+  Int, UUID, Date, String); no computed properties, string methods,
+  relationship counts or force unwraps inside them. Sorts are on stored
+  dates and ints (optional dates sort fine).
+- The only `fatalError` is `ModelStore.shared`, behind the store check. The
+  force unwraps left are each guarded on the line before (`first!` after a
+  count check, a constant URL).
+- Every `String(format:)` has as many arguments as its format has
+  specifiers, and no `%@` gets a number.
+- Background callbacks (NSWorkspace, notifications, speech, the hotkey
+  handler, timers) all hop to the main queue before touching UI or the store.
+  `MainActor.assumeIsolated` is only used on main-queue callbacks. The app
+  builds in Swift 5 mode, so there are no implicit isolation checks.
+- The Carbon handler is installed once and removed once; `NSEvent` monitors
+  are removed only when set. No `as!`, `try!` or `NSKeyedUnarchiver`.
+- `Info.plist` has the microphone, speech and full calendar access strings.
+
+Not changed, worth a look on a Mac: Delete all removes the flat models
+(folders, habits, journal) with a batch delete in a second context while
+Settings shows folders from the main one. If the Folders list misbehaves right
+after Delete all, that is the place.
+
+Check on a Mac:
+- Capture "I finished <task>", then delete that task in Today (right click,
+  Delete), then press "Undo last capture" in the menu bar: no crash, the row
+  goes, nothing else changes.
+- Same with a habit: capture "skip <habit> today", delete the habit in
+  Habits, press "Undo last capture": no crash.
