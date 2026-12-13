@@ -160,7 +160,7 @@ enum Copy {
     static let petIdle = "Here with you"
     static let petCurious = "What are we doing?"
     static let petWorking = "Working alongside you"
-    static let petCheering = "You did it!"
+    static let petCheering = "You did it."
     static let petNapping = "Resting, still here"
 
     // MARK: - Patterns (usage insights)
@@ -529,6 +529,18 @@ extension Copy {
     static let estimateInsightClose = "pretty close"
     static let estimateInsightLonger = "longer than it really takes"
     static let estimateInsightNote = "This is practice, not a test. You're learning your own rhythm."
+    static let estimateRatioLess = "less time than you guess"
+    static let estimateRatioAbout = "about what you guess"
+    static let estimateRatioMore = "more time than you guess"
+    static let estimateEncouragements = [
+        "You're learning your own rhythm. That's what this is for.",
+        "Every guess teaches you something.",
+        "You're building your own sense of time.",
+        "These guesses are practice, not a test."
+    ]
+    /// Learned from his own finished tasks of the same kind, on this Mac.
+    static let durationSimilarTook = "Similar tasks took about %d min"
+    static let durationUseSuggestion = "Use this"
     
     // Body doubling enhancements
     static let bodyDoublingTitle = "Work together?"
@@ -559,7 +571,7 @@ extension Copy {
     static let pomodoroCustom = "Custom"
     static let pomodoroStart = "Start timer"
     static let pomodoroRunning = "%d:%02d left"
-    static let pomodoroTimeUp = "Time's up!"
+    static let pomodoroTimeUp = "Time is up."
     static let pomodoroKeepGoing = "Keep going"
     static let pomodoroTakeBreak = "Take a break"
     static let pomodoroNote = "No rigid rules. If you're in flow, keep going."
