@@ -54,6 +54,8 @@ struct SettingsView: View {
             
             GentleRemindersSettingsSection()
 
+            CueNudgeSettingsSection()
+
             Section(Copy.settingsVoice) {
                 Picker(Copy.settingsVoiceLanguage, selection: $captureLanguage) {
                     Text(String(format: Copy.settingsVoiceSameAsMac, SpeechService.displayName(Locale.current))).tag("")
@@ -424,6 +426,23 @@ struct GentleRemindersSettingsSection: View {
     static func hourText(_ hour: Int) -> String {
         let d = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: Date()) ?? Date()
         return Format.time(d)
+    }
+}
+
+/// When / I'll plans that fire on their cue: "When I open Xcode" nudges
+/// once when Xcode comes to the front. Off by default.
+struct CueNudgeSettingsSection: View {
+    @AppStorage(CueWatcher.enabledKey) private var nudgeOnAppOpen = false
+
+    var body: some View {
+        Section(Copy.cueNudgeTitle) {
+            Toggle(Copy.cueNudgeToggle, isOn: $nudgeOnAppOpen)
+                .onChange(of: nudgeOnAppOpen) { _, _ in CueWatcher.shared.syncWithSetting() }
+            Text(Copy.cueNudgeNote)
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 
