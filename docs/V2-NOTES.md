@@ -717,3 +717,43 @@ What to check on a Mac:
   absent when nothing timed is left today. Times use the Mac's 12 or 24 hour
   setting.
 - Past habits and tasks look faded, not alarming, in light and dark mode.
+
+## Pet naps, effort and a tally that only grows (13 Dec 2026, branch yapi-v2-pet-and-tally)
+
+Written without a Swift toolchain; the CI build is the first compile.
+
+- Research brief 1.5 and 1.8. Pure rules in `Core/Companion/CompanionLogic.swift`,
+  checked in LogicChecks: napping after about 3 hours away (or past midnight
+  after an hour), a one-time "Oh, you're here. Good to see you." on the first
+  look after a nap, effort points (hard +2, each return +1 up to 5), a tally
+  that can only grow, and one small idle behaviour per day (even and odd days
+  draw from different sets, so it changes every day).
+- `CompanionService.rest()` is now used: a 5-minute check started at launch
+  puts the pet to sleep when Yapi has not been looked at for a while (never
+  during a focus session). Opening the menu bar window or the main window
+  (or the main window becoming active) wakes it and greets once.
+- Finishing a task: the reaction scales with effort (small, warm, big), never
+  with how many things were done.
+- Tally: "142 things done, came back 37 times" under the pet in the main
+  window sidebar and as a card at the top of Patterns. Stored in UserDefaults
+  (`yapiPetDoneTotal`, `yapiPetCameBackTotal`, no dots so `@AppStorage`
+  updates). Counted in `TaskItem.complete()` (once per task, new field
+  `countedInDoneTally`, default false) and `incrementReturn()`. At launch it
+  is raised to at least what the tasks show, so earlier work and backups
+  count. Never decreases; nothing missed is ever shown. Not in the backup
+  settings (they only take `yapi.` keys), but the launch sync rebuilds it
+  from the restored tasks.
+
+What to check on a Mac:
+- Build; LogicChecks `pet:` lines pass.
+- Set `defaults write <bundle id> yapiPetLastSeen -date "2026-12-12 20:00:00 +0000"`,
+  relaunch: the menu bar pet shows the nap, then on opening the menu bar
+  window it wakes with the greeting; opening it again right away does not
+  greet a second time.
+- Does `.onAppear` on the menu bar window fire every time it opens? If not,
+  the greeting only shows when the main window opens.
+- Finish an easy task (short cheer) and a task marked hard (longer
+  "That one took real effort." line).
+- Sidebar and Patterns show the tally after the first launch, matching the
+  finished tasks; reopen and finish a task again and the count stays the same.
+- Idle line under the pet changes the next day.
