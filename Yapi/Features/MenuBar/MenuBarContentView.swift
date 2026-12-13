@@ -54,6 +54,9 @@ struct MenuBarContentView: View {
         }
         .padding(10)
         .frame(width: 260)
+        // Opening the menu bar window is a visit: checks the gap (welcome
+        // back) before recording it. Never opens the main window.
+        .onAppear { appState.noteEngagement() }
     }
 
     /// First untimed task for today (or captured today), so the menu still
