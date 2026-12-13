@@ -7,14 +7,6 @@ import SwiftData
 /// NO overdue counts, NO red, NO guilt.
 final class RankingService {
 
-    /// Top tasks to show after a gap (2+ calendar days). Never more than 3.
-    func getTopTasksForReturn(from context: ModelContext, maxTasks: Int = ReturnLogic.maxReturnTasks, now: Date = Date()) throws -> [TaskItem] {
-        let descriptor = FetchDescriptor<TaskItem>(
-            predicate: #Predicate { !$0.completed && !$0.isResting }
-        )
-        return topTasksForReturn(in: try context.fetch(descriptor), maxTasks: maxTasks, now: now)
-    }
-
     /// The same ranking over tasks already in hand (Today's open tasks), so
     /// the welcome back card follows a tick anywhere in Today. Completed and
     /// resting tasks are left out.

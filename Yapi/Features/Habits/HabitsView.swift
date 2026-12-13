@@ -115,7 +115,7 @@ struct HabitTrackerRow: View {
                     .font(DesignTokens.Typography.body)
                     .foregroundStyle(habit.isPaused ? DesignTokens.Colors.textSecondary : DesignTokens.Colors.textPrimary)
                     .lineLimit(1)
-                Text(habit.isPaused ? Copy.habitPaused : habit.schedule)
+                Text(habit.isPaused ? Copy.habitPaused : habit.scheduleLine)
                     .font(DesignTokens.Typography.caption)
                     .foregroundStyle(DesignTokens.Colors.textTertiary)
                     .lineLimit(1)

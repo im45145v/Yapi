@@ -86,9 +86,6 @@ final class Habit {
         skippedDaysRaw = days.suffix(400).joined(separator: ",")
     }
 
-    /// Still something to do today: happens today, not done, not skipped.
-    func isOpen(on day: Date) -> Bool { occurs(on: day) && !isDone(on: day) && !isSkipped(on: day) }
-
     func toggle(on day: Date) {
         let key = Self.dayKey(day)
         var days = doneDays

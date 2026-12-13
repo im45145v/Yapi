@@ -3,9 +3,11 @@
 the tone rules written at the top of that file.
 
 Fails on: em or en dashes, exclamation marks, emoji, and the words the file
-says never to use. Prints file:line for each problem. Run from the repo root:
+says never to use. Also fails on a Copy entry that no Swift file uses, so dead
+text can't promise features that don't exist. Prints file:line for each problem. Run from the repo root:
     python3 scripts/copy_lint.py [path/to/Copy.swift]
 """
+import os
 import re
 import sys
 
@@ -36,8 +38,40 @@ def problems_in(text):
     return found
 
 
+DEF_RE = re.compile(r"^\s*(?:static\s+(?:let|var|func))\s+(\w+)")
+
+
+def unused_entries(path):
+    """Copy entries whose name appears nowhere else in the app or LogicChecks."""
+    with open(path, encoding="utf-8") as fh:
+        lines = fh.readlines()
+    defs = {}
+    for number, line in enumerate(lines, start=1):
+        m = DEF_RE.match(line)
+        if m:
+            defs.setdefault(m.group(1), number)
+    corpus = []
+    for root in ("Yapi", "LogicChecks"):
+        for dirpath, _, files in os.walk(root):
+            for name in files:
+                if name.endswith(".swift"):
+                    with open(os.path.join(dirpath, name), encoding="utf-8") as fh:
+                        corpus.append(fh.read())
+    text = "\n".join(corpus)
+    out = []
+    for name, number in sorted(defs.items(), key=lambda kv: kv[1]):
+        # The definition itself is one hit; any second hit is a use.
+        if len(re.findall(r"\b" + re.escape(name) + r"\b", text)) < 2:
+            out.append((number, name))
+    return out
+
+
 def main():
     failures = 0
+    if os.path.isdir("Yapi"):
+        for number, name in unused_entries(PATH):
+            failures += 1
+            print(f"{PATH}:{number}: unused Copy entry: {name}")
     with open(PATH, encoding="utf-8") as fh:
         for number, line in enumerate(fh, start=1):
             code = line.split("//", 1)[0] if not line.lstrip().startswith("//") else ""

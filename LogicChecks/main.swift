@@ -795,7 +795,7 @@ check(CompanionLogic.tallyLine(CompanionLogic.Tally()) == nil, "pet: nothing sho
 let petDay = CompanionLogic.dayIndex(for: petMorning, calendar: petCal)
 check(petDay == CompanionLogic.dayIndex(for: petMorning.addingTimeInterval(12 * 3600), calendar: petCal), "pet: one local day, one index")
 check(CompanionLogic.dayIndex(for: petPastMidnight, calendar: petCal) == CompanionLogic.dayIndex(for: petLate, calendar: petCal) + 1, "pet: midnight starts a new day")
-check(CompanionLogic.novelty(seed: 42, dayIndex: petDay) == CompanionLogic.novelty(seed: 42, dayIndex: petDay), "pet: same behaviour all day")
+check(CompanionLogic.novelty(seed: 42, dayIndex: CompanionLogic.dayIndex(for: petMorning, calendar: petCal)) == CompanionLogic.novelty(seed: 42, dayIndex: CompanionLogic.dayIndex(for: petMorning.addingTimeInterval(12 * 3600), calendar: petCal)), "pet: same behaviour all day")
 var petAlwaysChanges = true
 var petSeenBehaviours = Set<CompanionLogic.IdleBehaviour>()
 for petD in petDay..<(petDay + 30) {

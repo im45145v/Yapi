@@ -100,7 +100,7 @@ struct HabitPebble: View {
         .modifier(HabitMenu(habit: habit, editing: $editing, day: day))
         .sheet(isPresented: $editing) { HabitEditorSheet(habit: habit) }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(habit.title), \(habit.schedule)\(done ? ", " + Copy.habitDoneToday : (resting ? ", " + Copy.habitSkippedToday : ""))")
+        .accessibilityLabel("\(habit.title), \(habit.scheduleLine)\(done ? ", " + Copy.habitDoneToday : (resting ? ", " + Copy.habitSkippedToday : ""))")
     }
 }
 
