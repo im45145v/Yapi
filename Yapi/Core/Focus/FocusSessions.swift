@@ -1,0 +1,122 @@
+import Foundation
+import SwiftData
+import Combine
+
+/// The one place a focus session starts, gets more time and ends, so the
+/// menu bar and the Focus screen do exactly the same thing. Also tidies up
+/// at launch: a session left open by a quit or a crash is picked back up if
+/// it could still be running, otherwise closed with the time it is credited.
+/// Sessions are never deleted.
+enum FocusSessions {
+    /// The menu bar's one-click start.
+    static let quickMinutes = 10
+
+    /// What a one-click start says he is doing: the tiny next step if one is
+    /// set and not done yet, else the task's title.
+    static func quickIntent(for task: TaskItem) -> String {
+        let step = task.tinyNextStep.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !step.isEmpty && task.tinyStepCompletedAt == nil { return step }
+        return task.title
+    }
+
+    @discardableResult
+    static func start(task: TaskItem?, intent: String, planned: TimeInterval,
+                      context: ModelContext, appState: AppState, companion: CompanionService) -> FocusSession {
+        let trimmed = intent.trimmingCharacters(in: .whitespacesAndNewlines)
+        let session = FocusSession(task: task, intent: trimmed.isEmpty ? (task?.title ?? "") : trimmed, plannedDuration: planned)
+        context.insert(session)
+        task?.touch()
+        try? context.save()
+        appState.activeFocusSession = session
+        appState.focusTaskID = nil
+        companion.reactToFocusStart()
+        return session
+    }
+
+    /// "+5 min". Counts from now once the planned time is used up.
+    static func addTime(_ seconds: TimeInterval = 5 * 60, context: ModelContext, appState: AppState, now: Date = Date()) {
+        guard let session = appState.activeFocusSession else { return }
+        session.plannedDuration = FocusClock.extended(start: session.startTime, planned: session.plannedDuration, now: now, by: seconds)
+        try? context.save()
+        appState.objectWillChange.send()
+    }
+
+    /// Ends the running session. Ending early is fine; the caller shows
+    /// "You worked ..." with the returned session.
+    @discardableResult
+    static func end(context: ModelContext, appState: AppState, companion: CompanionService, now: Date = Date()) -> FocusSession? {
+        guard let session = appState.activeFocusSession else { return nil }
+        session.end(early: now.timeIntervalSince(session.startTime) < session.plannedDuration - 60)
+        session.task?.incrementReturn() // working on it again = coming back, which counts
+        try? context.save()
+        appState.activeFocusSession = nil
+        companion.reactToFocusEnd()
+        return session
+    }
+
+    /// At launch: finds sessions with no end. The newest focus session is
+    /// resumed if FocusClock says it could still be running; every other
+    /// open session (focus or flexible timer) is closed with the time it is
+    /// credited. Nothing is deleted. Returns the resumed session, if any.
+    @discardableResult
+    static func recoverAtLaunch(context: ModelContext, appState: AppState, companion: CompanionService, now: Date = Date()) -> FocusSession? {
+        var resumed: FocusSession?
+        var changed = false
+
+        // Fetch all and filter here: #Predicate on optional dates is fragile.
+        let focus = ((try? context.fetch(FetchDescriptor<FocusSession>())) ?? [])
+            .filter { $0.endTime == nil }
+            .sorted { $0.startTime > $1.startTime }
+        for (index, session) in focus.enumerated() {
+            let recovery = FocusClock.recover(start: session.startTime, planned: session.plannedDuration, now: now)
+            if index == 0, recovery == .resume, appState.activeFocusSession == nil {
+                resumed = session
+                continue
+            }
+            let credited = FocusClock.creditedSeconds(start: session.startTime, planned: session.plannedDuration, now: now)
+            session.close(creditedSeconds: credited)
+            changed = true
+        }
+
+        // The flexible timer lives in a sheet, so nothing of it survives a
+        // quit: an open one is always closed.
+        let pomodoros = ((try? context.fetch(FetchDescriptor<PomodoroSession>())) ?? [])
+            .filter { $0.endedAt == nil }
+        for session in pomodoros {
+            let credited = FocusClock.creditedSeconds(start: session.startedAt, planned: TimeInterval(session.plannedDuration), now: now)
+            session.close(creditedSeconds: credited)
+            changed = true
+        }
+
+        if changed { try? context.save() }
+        if let resumed {
+            appState.activeFocusSession = resumed
+            companion.reactToFocusStart()
+        }
+        return resumed
+    }
+}
+
+extension FocusSession {
+    /// Closes a session nobody ended (quit or crash). The end time is when
+    /// the credited time ran out, not now.
+    func close(creditedSeconds seconds: TimeInterval) {
+        let credited = max(0, seconds)
+        endTime = startTime.addingTimeInterval(credited)
+        actualDuration = credited
+        // Unknown how it ended, so it is never marked as ended early.
+        endedEarly = false
+        completed = true
+    }
+}
+
+extension PomodoroSession {
+    /// Same as FocusSession.close: credited time, end time from the start.
+    func close(creditedSeconds seconds: TimeInterval) {
+        let credited = max(0, seconds)
+        endedAt = startedAt.addingTimeInterval(credited)
+        actualDuration = Int(credited)
+        keptGoing = false
+        completedFullDuration = actualDuration >= plannedDuration
+    }
+}

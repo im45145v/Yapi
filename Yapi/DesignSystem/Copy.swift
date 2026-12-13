@@ -741,4 +741,9 @@ extension Copy {
     static let backupCancel = "Cancel"
     static let backupMerged = "Merged. Added %d tasks and %d habits."
     static let backupReplaced = "Replaced. The earlier copy is saved as %@."
+
+    // MARK: - Focus in the menu bar
+    static let menuBarFocusLeft = "%dm left"
+    static let menuBarFocusTimeUp = "Time's up"
+    static let menuBarFocusTen = "10 min on this"
 }
