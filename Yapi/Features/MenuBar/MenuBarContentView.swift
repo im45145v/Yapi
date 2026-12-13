@@ -51,6 +51,7 @@ struct MenuBarContentView: View {
 
     @State private var hoveredAnchor: UUID?
     @State private var justDone: String?
+    @State private var hoveringFocus = false
     @State private var showMore = false
 
     var body: some View {
@@ -83,11 +84,12 @@ struct MenuBarContentView: View {
         let ranking = RankingService()
         let current = ranking.currentTask(in: openTasks, now: now)
         let next = ranking.nextTask(in: openTasks, now: now)
+        let focusing = appState.activeFocusSession
         // Picked last evening; shown first, and never twice.
         let first = FirstThingStore.activeTask(in: openTasks, enabled: firstThingOn, taskID: firstThingID, forDay: firstThingForDay, now: now)
         let shownCurrent: TaskItem? = (current != nil && current?.id == first?.id) ? nil : current
         let shownNext: TaskItem? = (next != nil && next?.id == first?.id) ? nil : next
-        let loose: TaskItem? = (current == nil && next == nil) ? anyTimeTask(now: now, excluding: first?.id) : nil
+        let loose: TaskItem? = (focusing == nil && current == nil && next == nil) ? anyTimeTask(now: now, excluding: first?.id) : nil
         let eveningSuggestions: [TaskItem] = FirstThingLogic.shouldShowEveningRow(
             enabled: firstThingOn, eveningHour: firstThingHour, pickedForDay: firstThingForDay,
             dismissedEvening: firstThingDismissed, now: now, calendar: .current)
@@ -142,10 +144,13 @@ struct MenuBarContentView: View {
                             .padding(.leading, 12)
                     }
                 }
-                if let shownCurrent {
+                if let focusing {
+                    // A running focus session is what's happening now.
+                    focusLine(focusing)
+                } else if let shownCurrent {
                     anchorLine(label: Copy.menuBarNowLabel, task: shownCurrent, now: now, isNow: true)
                 }
-                if let shownNext {
+                if let shownNext, shownNext.id != focusing?.task?.id {
                     anchorLine(label: Copy.menuBarNextLabel, task: shownNext, now: now, isNow: false)
                 }
                 if let loose {
@@ -157,7 +162,7 @@ struct MenuBarContentView: View {
                         .foregroundStyle(DesignTokens.Colors.success)
                         .transition(.opacity)
                 }
-                if first == nil && shownCurrent == nil && shownNext == nil && loose == nil && justDone == nil {
+                if focusing == nil && first == nil && shownCurrent == nil && shownNext == nil && loose == nil && justDone == nil {
                     Text(Copy.menuBarNoTasks)
                         .font(DesignTokens.Typography.caption)
                         .foregroundStyle(DesignTokens.Colors.textSecondary)
@@ -278,9 +283,21 @@ struct MenuBarContentView: View {
         }
     }
 
-    /// Done and Later, right in the menu bar. No need to open Today.
+    /// Done, 10 minutes on it, and Later, right in the menu bar. No need to open Today.
     private func anchorActions(_ task: TaskItem) -> some View {
         HStack(spacing: 2) {
+            if appState.activeFocusSession == nil {
+                Button { focusTen(on: task) } label: {
+                    Image(systemName: "timer")
+                        .foregroundStyle(DesignTokens.Colors.accent)
+                        .frame(width: 20, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(Copy.menuBarFocusTen)
+                .accessibilityLabel(Copy.menuBarFocusTen)
+            }
+
             Button { complete(task) } label: {
                 Image(systemName: "checkmark.circle")
                     .foregroundStyle(DesignTokens.Colors.success)
@@ -328,10 +345,110 @@ struct MenuBarContentView: View {
         try? modelContext.save()
         companion.reactToTaskCompletion(task)
         hoveredAnchor = nil
-        withAnimation(DesignTokens.Animation.gentle) { justDone = Copy.menuBarNiceOne }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+        flash(Copy.menuBarNiceOne)
+    }
+
+    /// A short line in the Now/Next card that fades on its own.
+    private func flash(_ text: String, seconds: Double = 2.5) {
+        withAnimation(DesignTokens.Animation.gentle) { justDone = text }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+            // A newer line keeps its own timer.
+            guard justDone == text else { return }
             withAnimation(DesignTokens.Animation.gentle) { justDone = nil }
         }
+    }
+
+    // MARK: - Focus
+
+    /// The running focus session on the Now line: what he said he'd do,
+    /// minutes left, and a thin bar that drains. Hover offers +5 and End.
+    /// Time up is a quiet line, never an alarm.
+    private func focusLine(_ session: FocusSession) -> some View {
+        TimelineView(.periodic(from: .now, by: 5)) { context in
+            let now = context.date
+            let phase = FocusClock.phase(start: session.startTime, planned: session.plannedDuration, now: now)
+            let left = FocusClock.fraction(start: session.startTime, planned: session.plannedDuration, now: now)
+            let minutes = FocusClock.minutesLeft(start: session.startTime, planned: session.plannedDuration, now: now)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Image(systemName: "timer")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(DesignTokens.Colors.accent)
+                    Text(Copy.menuBarNowLabel)
+                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    Text(session.intent.isEmpty ? Copy.focusNoTask : session.intent)
+                        .font(DesignTokens.Typography.callout)
+                        .foregroundStyle(DesignTokens.Colors.textPrimary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 4)
+                    if hoveringFocus {
+                        focusActions()
+                    } else {
+                        Text(phase == .running ? String(format: Copy.menuBarFocusLeft, minutes) : Copy.menuBarFocusTimeUp)
+                            .font(DesignTokens.Typography.caption)
+                            .foregroundStyle(DesignTokens.Colors.textSecondary)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(height: 18)
+                .contentShape(Rectangle())
+                .onHover { hoveringFocus = $0 }
+                .help(phase == .running ? Copy.focusEndEarly : Copy.focusTimeUp)
+                ProgressView(value: left)
+                    .progressViewStyle(.linear)
+                    .controlSize(.mini)
+                    .tint(DesignTokens.Colors.accent)
+                    .animation(DesignTokens.Animation.gentle, value: left)
+            }
+        }
+    }
+
+    /// +5 and End, shown while hovering the focus line.
+    private func focusActions() -> some View {
+        HStack(spacing: 4) {
+            Button {
+                FocusSessions.addTime(context: modelContext, appState: appState)
+            } label: {
+                Text(Copy.focusAddFive)
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .foregroundStyle(DesignTokens.Colors.accent)
+                    .padding(.horizontal, 5)
+                    .frame(height: 18)
+                    .background(DesignTokens.Colors.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 5))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(Copy.focusAddFive)
+
+            Button { endFocus() } label: {
+                Image(systemName: "stop.circle")
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    .frame(width: 20, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(Copy.focusEnd)
+            .accessibilityLabel(Copy.focusEnd)
+        }
+        .font(.system(size: 12))
+    }
+
+    /// Same end path as the Focus screen. Shows how long he worked, never
+    /// that he stopped early. The main window stays closed.
+    private func endFocus() {
+        hoveringFocus = false
+        guard let session = FocusSessions.end(context: modelContext, appState: appState, companion: companion) else { return }
+        flash(String(format: Copy.focusSummary, session.actualDurationFormatted), seconds: 4)
+    }
+
+    /// One click: ten minutes on this task, right here in the menu bar.
+    private func focusTen(on task: TaskItem) {
+        hoveredAnchor = nil
+        FocusSessions.start(task: task, intent: FocusSessions.quickIntent(for: task),
+                            planned: TimeInterval(FocusSessions.quickMinutes * 60),
+                            context: modelContext, appState: appState, companion: companion)
     }
 
     private func snooze(_ task: TaskItem, _ change: (TaskItem) -> Void) {
