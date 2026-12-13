@@ -55,6 +55,13 @@ struct PomodoroView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .yapiSessionsWillBeDeleted)) { _ in
             released = true
+            // start() only inserts the session, so it may not be in the store
+            // yet: a wipe in another context would miss it and autosave would
+            // store it later. Delete it here, before the wipe, either way.
+            if let session {
+                modelContext.delete(session)
+                try? modelContext.save()
+            }
             session = nil
             dismiss()
         }

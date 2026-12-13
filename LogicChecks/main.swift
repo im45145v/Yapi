@@ -1256,14 +1256,20 @@ do {
     let mblFocusNext = MenuBarLines.pick(.init(focusRunning: true, focusTaskID: mblNext, nextID: mblNext, nextStart: mblLater))
     check(mblFocusNext == [.focus], "mbl: the focused task is not Next as well")
 
-    // Evening row showing: today's first thing steps aside.
+    // Evening row showing: it is folded to its title and names no task, so
+    // today's first thing keeps its line (fx4), still named once.
     let mblEvening = MenuBarLines.pick(.init(firstThingID: mblFirst, firstThingHasTinyStep: true,
                                              nextID: mblNext, nextStart: mblLater, eveningRowShowing: true))
-    check(mblEvening == [.next], "mbl: evening row up, no first thing line")
+    check(mblEvening == [.firstThing(tinyStep: true, isNow: false), .next], "mbl: evening row up, today's first thing still shows")
     let mblEveningNow = MenuBarLines.pick(.init(nowID: mblFirst, firstThingID: mblFirst, eveningRowShowing: true))
-    check(mblEveningNow == [.now], "mbl: evening row up, the first thing still shows as Now when it is timed now")
+    check(mblEveningNow == [.firstThing(tinyStep: false, isNow: true)], "mbl: evening row up, a first thing timed now is one First thing line with time left")
     let mblEveningNext = MenuBarLines.pick(.init(firstThingID: mblFirst, nextID: mblFirst, nextStart: mblLater, eveningRowShowing: true))
-    check(mblEveningNext == [.next], "mbl: evening row up, a timed first thing can still be Next, once")
+    check(mblEveningNext == [.firstThing(tinyStep: false, isNow: false)], "mbl: evening row up, a timed first thing is not Next as well")
+    let mblEveningLoose = MenuBarLines.pick(.init(firstThingID: mblFirst, anyTimeID: mblLoose, eveningRowShowing: true))
+    check(mblEveningLoose == [.firstThing(tinyStep: false, isNow: false)], "mbl: evening row up, the first thing keeps line 1 over Any time")
+    check(mblEvening == MenuBarLines.pick(.init(firstThingID: mblFirst, firstThingHasTinyStep: true,
+                                                nextID: mblNext, nextStart: mblLater)),
+          "mbl: the evening row changes no line")
 
     // No first thing: Any time takes line 1. With a first thing it does not show.
     let mblLooseOnly = MenuBarLines.pick(.init(anyTimeID: mblLoose, nextID: mblNext, nextStart: mblLater))
@@ -1289,6 +1295,44 @@ do {
     check(mblNowAndFirst == [.now, .firstThing(tinyStep: false, isNow: false), .getReady], "mbl: tiny step only on line 1")
     let mblNextIsFirst = MenuBarLines.pick(.init(nowID: mblNow, firstThingID: mblFirst, nextID: mblFirst, nextStart: mblLater))
     check(mblNextIsFirst == [.now, .firstThing(tinyStep: false, isNow: false)], "mbl: the first thing is not Next as well")
+}
+
+// MARK: Fixes 4: came back counted once per session (ReturnCredit), launch shortcut (HotkeyShortcut.pickAtLaunch)
+do {
+    let fx4Session = UUID(), fx4Other = UUID()
+    var fx4Credit = ReturnCredit()
+    check(fx4Credit.countsReturn(endingSession: fx4Session), "fx4: a session ending for the first time counts as coming back")
+    // Tick (counts), Undo lets it run on, then End: one return in all.
+    var fx4Returns = 0
+    if fx4Credit.countsReturn(endingSession: fx4Session) { fx4Returns += 1 }
+    fx4Credit.noteResumed(fx4Session)
+    if fx4Credit.countsReturn(endingSession: fx4Session) { fx4Returns += 1 }
+    check(fx4Returns == 1, "fx4: tick, Undo, End counts coming back once")
+    check(!fx4Credit.countsReturn(endingSession: fx4Session), "fx4: a ticked again resumed session does not count again either")
+    check(fx4Credit.countsReturn(endingSession: fx4Other), "fx4: other sessions still count")
+    fx4Credit.forgetAll()
+    check(fx4Credit.counted.isEmpty && fx4Credit.countsReturn(endingSession: fx4Session), "fx4: Delete all forgets resumed sessions")
+
+    let fx4Mine = HotkeyShortcut(keyCode: 40, modifiers: HotkeyShortcut.controlBit | HotkeyShortcut.optionBit) // ⌃⌥K
+    let fx4Paste = HotkeyShortcut(keyCode: 9, modifiers: HotkeyShortcut.commandBit) // ⌘V
+    let fx4Default = HotkeyShortcut.default
+    var fx4Tried: [HotkeyShortcut] = []
+    let fx4Saved = HotkeyShortcut.pickAtLaunch(saved: fx4Mine, register: { fx4Tried.append($0); return true })
+    check(fx4Saved == fx4Mine && fx4Tried == [fx4Mine], "fx4: the saved shortcut when it registers")
+    fx4Tried = []
+    let fx4Fallback = HotkeyShortcut.pickAtLaunch(saved: fx4Mine, register: { fx4Tried.append($0); return $0 == fx4Default })
+    check(fx4Fallback == fx4Default && fx4Tried == [fx4Mine, fx4Default], "fx4: the default when the saved one is taken")
+    fx4Tried = []
+    let fx4None = HotkeyShortcut.pickAtLaunch(saved: fx4Mine, register: { fx4Tried.append($0); return false })
+    check(fx4None == nil && fx4Tried == [fx4Mine, fx4Default], "fx4: none when both are taken, so the menu shows no shortcut")
+    fx4Tried = []
+    let fx4DefaultTaken = HotkeyShortcut.pickAtLaunch(saved: fx4Default, register: { fx4Tried.append($0); return false })
+    check(fx4DefaultTaken == nil && fx4Tried == [fx4Default], "fx4: the default is tried once")
+    fx4Tried = []
+    let fx4Typing = HotkeyShortcut.pickAtLaunch(saved: fx4Paste, register: { fx4Tried.append($0); return true })
+    check(fx4Typing == fx4Default && fx4Tried == [fx4Default], "fx4: a typing key is never registered, the default is")
+    let fx4TypingNone = HotkeyShortcut.pickAtLaunch(saved: fx4Paste, register: { _ in false })
+    check(fx4TypingNone == nil, "fx4: a typing key and a taken default give none")
 }
 
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")

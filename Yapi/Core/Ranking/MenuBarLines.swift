@@ -49,8 +49,10 @@ enum MenuBarLines {
         var nextStart: Date?
         /// When the get ready line counts down to (GetReadyLogic.Anchor.target).
         var getReadyTarget: Date?
-        /// The evening row for tomorrow's first thing is showing. Today's
-        /// first thing line then steps aside, so a task is named once.
+        /// The evening row for tomorrow's first thing is showing. It changes
+        /// no line: the row is folded to its title and names no task, so
+        /// today's first thing keeps its line (hiding it left the task shown
+        /// nowhere, since Any time skips it).
         var eveningRowShowing = false
     }
 
@@ -58,9 +60,9 @@ enum MenuBarLines {
         var lines: [Kind] = []
         var named: Set<UUID> = []
 
-        // Today's first thing, unless the evening row is up or the running
-        // session is already on it (that session names it).
-        var first: UUID? = input.eveningRowShowing ? nil : input.firstThingID
+        // Today's first thing, unless the running session is already on it
+        // (that session names it). The evening row does not hide it.
+        var first: UUID? = input.firstThingID
         if input.focusRunning, let id = first, id == input.focusTaskID { first = nil }
 
         // Line 1.

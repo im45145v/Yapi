@@ -16,6 +16,10 @@ enum FocusSessions {
     /// credited up to the quit, not up to the relaunch.
     static let quitAtKey = "yapi.focus.quitAt"
 
+    /// Sessions Undo let run on (resumeAfterUndo), whose return was already
+    /// counted when the tick ended them. In memory only.
+    static var returnCredit = ReturnCredit()
+
     /// What a one-click start says he is doing: the tiny next step if one is
     /// set and not done yet, else the task's title.
     static func quickIntent(for task: TaskItem) -> String {
@@ -52,7 +56,11 @@ enum FocusSessions {
     static func end(context: ModelContext, appState: AppState, companion: CompanionService, now: Date = Date()) -> FocusSession? {
         guard let session = appState.activeFocusSession else { return nil }
         session.end(early: now.timeIntervalSince(session.startTime) < session.plannedDuration - 60)
-        session.task?.incrementReturn() // working on it again = coming back, which counts
+        // Working on it again = coming back, which counts. Once per session:
+        // not again for one an Undo let run on after a tick counted it.
+        if returnCredit.countsReturn(endingSession: session.id) {
+            session.task?.incrementReturn()
+        }
         try? context.save()
         appState.activeFocusSession = nil
         companion.reactToFocusEnd()
@@ -75,8 +83,11 @@ enum FocusSessions {
         // Same credit as End then tick: working on it again is coming back.
         // Raised on the task being ticked (the caller's copy), before the
         // caller asks the pet for its cheer. Only here or in end(), never
-        // both: once a session has ended there is nothing left to end.
-        task.incrementReturn()
+        // both: once a session has ended there is nothing left to end. Not
+        // again for a session an Undo let run on (its tick already counted).
+        if returnCredit.countsReturn(endingSession: session.id) {
+            task.incrementReturn()
+        }
         try? session.modelContext?.save()
         appState.activeFocusSession = nil
         companion.reactToFocusEnd()
@@ -91,12 +102,13 @@ enum FocusSessions {
 
     /// Undo of a capture that ticked the task a running session was on (so
     /// endIfFocusing ended it): the session runs on, open again with its own
-    /// start and plan, and the task's return count is what it was before the
-    /// tick. Only when no other session runs now and this one still exists;
-    /// otherwise it stays ended, as credited, and nothing points at it.
-    /// Returns true when it runs again.
+    /// start and plan. The return that tick counted stays counted (the pet's
+    /// tally only goes up), and ending the session later does not count it
+    /// again (returnCredit). Only when no other session runs now and this one
+    /// still exists; otherwise it stays ended, as credited, and nothing points
+    /// at it. Returns true when it runs again.
     @discardableResult
-    static func resumeAfterUndo(_ session: FocusSession, task: TaskItem, returnCountBefore: Int,
+    static func resumeAfterUndo(_ session: FocusSession,
                                 appState: AppState = .shared, companion: CompanionService = .shared) -> Bool {
         let gone = session.isDeleted || session.modelContext == nil
         guard FocusClock.canResumeAfterUndo(sessionGone: gone, sessionOpen: session.endTime == nil,
@@ -105,9 +117,7 @@ enum FocusSessions {
         session.actualDuration = 0
         session.completed = false
         session.endedEarly = false
-        // endIfFocusing counted the tick as coming back; End will count it
-        // again later, so the task goes back to what it had.
-        task.returnCount = min(task.returnCount, max(0, returnCountBefore))
+        returnCredit.noteResumed(session.id)
         try? session.modelContext?.save()
         appState.activeFocusSession = session
         companion.reactToFocusStart()
@@ -119,8 +129,13 @@ enum FocusSessions {
     /// start time every few seconds) touches a deleted object. Also tells the
     /// views that hold a session (the Focus summary, the flexible timer
     /// sheet) to let go of theirs; they do it right away, before the delete.
+    /// The menu bar's "Undo last capture" goes too: its undo holds tasks and
+    /// maybe a session that are about to be deleted.
+    @MainActor
     static func releaseActive(appState: AppState = .shared, companion: CompanionService = .shared) {
         NotificationCenter.default.post(name: .yapiSessionsWillBeDeleted, object: nil)
+        RecentCapture.shared.set(nil)
+        returnCredit.forgetAll()
         appState.focusTaskID = nil
         guard appState.activeFocusSession != nil else { return }
         appState.activeFocusSession = nil

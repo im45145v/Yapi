@@ -195,4 +195,16 @@ struct HotkeyShortcut: Equatable {
 
     /// What is stored now (the default when nothing is).
     static var current: HotkeyShortcut { load(from: .standard) }
+
+    // MARK: - At launch
+
+    /// The shortcut that works after launch: the saved one if it is safe and
+    /// `register` takes it, else the default if that is different and taken.
+    /// nil when neither registered, so the menu and Settings show none rather
+    /// than a key that does nothing. `register` tries one and says if it worked.
+    static func pickAtLaunch(saved: HotkeyShortcut, register: (HotkeyShortcut) -> Bool) -> HotkeyShortcut? {
+        if saved.isAcceptable, register(saved) { return saved }
+        if saved != .default, register(.default) { return .default }
+        return nil
+    }
 }

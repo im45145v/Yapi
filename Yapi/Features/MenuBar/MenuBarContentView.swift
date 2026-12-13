@@ -42,11 +42,13 @@ struct MenuBarContentView: View {
     @AppStorage(FirstThingLogic.forDayKey) private var firstThingForDay = ""
     @AppStorage(FirstThingLogic.dismissedKey) private var firstThingDismissed = ""
     // The capture shortcut that is registered now (after a fallback it can
-    // differ from the saved one). Refreshed on appear and on every change.
-    @State private var hotkeyDisplay = HotkeyShortcut.default.display
+    // differ from the saved one; nil when none could be registered).
+    // Refreshed on appear and on every change.
+    @State private var hotkeyDisplay: String? = HotkeyShortcut.default.display
 
-    private static var registeredHotkey: HotkeyShortcut {
-        AppDelegate.shared?.currentHotkey ?? HotkeyShortcut.current
+    private static var registeredHotkey: HotkeyShortcut? {
+        guard let delegate = AppDelegate.shared else { return HotkeyShortcut.current }
+        return delegate.workingHotkey
     }
 
     @Query(filter: #Predicate<TaskItem> { !$0.completed && !$0.isResting },
@@ -85,7 +87,7 @@ struct MenuBarContentView: View {
             noteVisit()
         }
         .onReceive(NotificationCenter.default.publisher(for: .yapiHotkeyChanged)) { _ in
-            hotkeyDisplay = Self.registeredHotkey.display
+            hotkeyDisplay = Self.registeredHotkey?.display
         }
     }
 
@@ -93,7 +95,7 @@ struct MenuBarContentView: View {
     /// a nap the pet wakes and says hello once. onAppear and the window
     /// becoming key on the same open count once. Never opens the main window.
     private func noteVisit(now: Date = Date()) {
-        hotkeyDisplay = Self.registeredHotkey.display
+        hotkeyDisplay = Self.registeredHotkey?.display
         guard MenuBarVisit.isNewOpen(lastCounted: menuWindow.lastVisit, now: now) else { return }
         menuWindow.lastVisit = now
         appState.noteEngagement(now: now)

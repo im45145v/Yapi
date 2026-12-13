@@ -1315,3 +1315,58 @@ lines, a "Nice one" flash, evening title, habit, Speak, Type, doors, footer),
 LogicChecks: `mbl`.
 
 Check on a Mac: see the PR "Check on a Mac" list.
+
+## 13 Dec 2026: undo after delete all, evening first thing, came back counted once (branch yapi-v2-fixes-4). NOT Mac-compiled yet
+
+Five fixes from a review. All five were real.
+
+- **Undo last capture after Delete all or Replace import.** `RecentCapture`
+  kept its undo (which holds the captured task, and maybe the focus session a
+  tick ended) after every task was deleted, so "Undo last capture" stayed in
+  the menu bar and pressing it ran `task.reopen()` on a deleted object.
+  `FocusSessions.releaseActive()`, which both wipes call first, now clears it
+  (`RecentCapture.shared.set(nil)`); the row is drawn from that entry, so it
+  goes. `releaseActive` is now `@MainActor` (both callers already are).
+- **Today's first thing in the evening.** While the evening row showed,
+  `MenuBarLines` dropped today's first thing line, and Any time skips that task,
+  so an untimed first thing showed nowhere and the card could look empty. The
+  row is folded to its title and names no task, so the reason to hide it is
+  gone: the first thing keeps its line. A task is still named once in the
+  card. `eveningRowShowing` stays in the input but changes no line, so a check
+  can prove that. The `mblEvening*` checks were changed to match (the old ones
+  expected the line to step aside).
+- **Came back counted twice after Undo.** A tick ended the session and counted
+  a return (task count and the pet's tally, which only goes up). Undo let the
+  session run on and put the task's count back, then End counted again: the
+  task ended at +1 but the tally at +2. Now Undo leaves the count as it is and
+  notes the session in `FocusSessions.returnCredit` (`ReturnCredit`, an
+  in-memory set, no schema change); End or another tick skips the return for
+  it. Cleared by `releaseActive`. A resumed session still running across a
+  relaunch is not remembered, so its End would count once more; rare, and the
+  tally only ever overcounts by one.
+- **Flexible timer session surviving Delete all.** `start()` only inserted the
+  session; Delete all deletes in another context and missed it, and autosave
+  stored it later. The sheet's `.yapiSessionsWillBeDeleted` handler now deletes
+  and saves it in its own context before the wipe, which is right for both
+  Delete all (other context) and Replace import (same context).
+- **No working capture shortcut.** When neither the saved nor the default
+  shortcut could be registered at launch, the menu still showed the saved one.
+  `AppDelegate.hotkeyRegistered` and `workingHotkey` now say when none works;
+  the Speak row shows no shortcut and Settings shows "None". The launch choice
+  is `HotkeyShortcut.pickAtLaunch` (pure). `.yapiHotkeyChanged` is posted in
+  every case, and again whenever resume or a failed change alters whether one
+  works.
+
+LogicChecks: `fx4`, and the changed `mblEvening*` checks.
+
+Check on a Mac:
+- Capture something, then Delete all data (or import with Replace): "Undo last
+  capture" is gone.
+- Pick today's first thing (untimed), set "Ask from" to the current hour: the
+  evening row shows and the First thing line stays in the card, once.
+- Start "10 min on this", capture "I finished <task>", Undo, End: the task's
+  came back count and the pet's tally each go up by one, not two.
+- Open the flexible timer, start it, Delete all data, wait a minute, Export
+  everything as JSON: no flexible timer session.
+- Hold ⇧⌘Space in another app, save ⌘V as Yapi's shortcut with `defaults`,
+  launch: no shortcut on the Speak row, "None" in Settings; Change works.
