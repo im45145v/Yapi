@@ -1536,3 +1536,14 @@ marked #30.
   in the sidebar, the menu bar header and `CompanionPetView`.
 - Delete all data keeps clearing the pet tally: "delete all" means everything.
 - Mac check: section 8 of MAC-CHECKS.md, last line.
+
+## 13 Dec 2026: the capture parser is now checked (branch yapi-v2-parser-checks)
+
+`RuleBasedParser.swift` imports NaturalLanguage, so `LogicChecks/run.sh` never
+compiled it and `parseNow` (dates, part of day, "5pm typed after 6 PM means
+tomorrow", title cleaning) was not checked anywhere. `run.sh` now adds it to the
+swiftc line only when `uname` is Darwin, and `main.swift` has a `rbp` block under
+`#if canImport(NaturalLanguage)`. These checks run only in the macOS CI job; the
+Linux job compiles and runs exactly what it did before. NSDataDetector reads
+relative dates against the real clock, so the checks fix the hour of the real
+today rather than a calendar date.

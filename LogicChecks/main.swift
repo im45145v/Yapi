@@ -1423,5 +1423,64 @@ do {
     check(!TodayLogic.noTimedEventsListed([tfEnded], now: tfNow, isToday: false), "tf: another day lists its ended events, so they count")
 }
 
+// RuleBasedParser: the real capture parser (macOS only, it needs NaturalLanguage).
+// NSDataDetector reads "5pm" and "tomorrow" against the real clock and takes no
+// reference date, so `now` is set to a fixed hour of the real today rather than a
+// fixed calendar date. TZ is Asia/Kolkata (run.sh), and the parser uses Calendar.current.
+#if canImport(NaturalLanguage)
+do {
+    let rbpParser = RuleBasedParser(folders: FolderSeed.all)
+    let rbpCal = Calendar.current
+    let rbpToday = rbpCal.startOfDay(for: Date())
+    let rbpTomorrow = rbpCal.date(byAdding: .day, value: 1, to: rbpToday)!
+    func rbpAt(_ hour: Int, _ minute: Int = 0, on day: Date) -> Date {
+        rbpCal.date(bySettingHour: hour, minute: minute, second: 0, of: day)!
+    }
+    let rbpMorning = rbpAt(9, on: rbpToday)
+    let rbpNight = rbpAt(21, on: rbpToday)
+
+    // A time later today stays today.
+    let rbpLater = rbpParser.parseNow("call mom at 5pm", now: rbpMorning)
+    check(rbpLater.scheduledDate == rbpToday, "parser: 5pm typed at 9 AM stays today")
+    check(rbpLater.scheduledTime == rbpAt(17, on: rbpToday), "parser: 5pm typed at 9 AM is 17:00 today")
+    check(rbpLater.title == "Call mom", "parser: the time is taken out of the title")
+    check(rbpLater.inferredFolder == "Relationships", "parser: call mom goes to Relationships")
+    check(rbpLater.duration == 15 * 60 && !rbpLater.durationWasStated, "parser: a call gets the 15 minute default")
+
+    // "call mom at 5pm" typed at 9 PM means tomorrow.
+    let rbpLate = rbpParser.parseNow("call mom at 5pm", now: rbpNight)
+    check(rbpLate.scheduledDate == rbpTomorrow, "parser: 5pm typed at 9 PM lands on tomorrow")
+    check(rbpLate.scheduledTime == rbpAt(17, on: rbpTomorrow), "parser: 5pm typed at 9 PM is 17:00 tomorrow")
+    check(rbpLate.title == "Call mom", "parser: title is the same when the time moves to tomorrow")
+
+    // A stated day is kept, even when the hour has passed.
+    let rbpSaidToday = rbpParser.parseNow("call mom today at 5pm", now: rbpNight)
+    check(rbpSaidToday.scheduledDate == rbpToday, "parser: today at 5pm typed at 9 PM stays today")
+
+    // The date words leave the title.
+    let rbpTmrw = rbpParser.parseNow("remind me to call mom tomorrow at 6pm", now: rbpMorning)
+    check(rbpTmrw.title == "Call mom", "parser: filler and date words leave the title")
+    check(rbpTmrw.scheduledDate == rbpTomorrow, "parser: tomorrow at 6pm is tomorrow")
+    check(rbpTmrw.scheduledTime == rbpAt(18, on: rbpTomorrow), "parser: tomorrow at 6pm is 18:00")
+
+    // A stated duration is read before the date and leaves the title too.
+    let rbpStudy = rbpParser.parseNow("study for 2 hours tomorrow", now: rbpMorning)
+    check(rbpStudy.title == "Study", "parser: duration and day leave the title")
+    check(rbpStudy.durationWasStated && rbpStudy.duration == TextRules.withBuffer(7200), "parser: for 2 hours is stated, with buffer")
+    check(rbpStudy.scheduledDate == rbpTomorrow && rbpStudy.scheduledTime == nil, "parser: a day with no time has no time")
+
+    // A plain task gets no day and no time.
+    let rbpPlain = rbpParser.parseNow("buy milk", now: rbpMorning)
+    check(rbpPlain.title == "Buy milk", "parser: plain task keeps its words")
+    check(rbpPlain.scheduledDate == nil && rbpPlain.scheduledTime == nil, "parser: plain task has no day or time")
+    check(rbpParser.parseNow("   ", now: rbpMorning).title.isEmpty, "parser: blank input is an empty title")
+
+    // A part of day alone sets its default hour today.
+    let rbpEvening = rbpParser.parseNow("water the plants this evening", now: rbpMorning)
+    check(rbpEvening.scheduledDate == rbpToday, "parser: this evening is today")
+    check(rbpEvening.scheduledTime == rbpAt(18, on: rbpToday), "parser: this evening is 18:00")
+}
+#endif
+
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
