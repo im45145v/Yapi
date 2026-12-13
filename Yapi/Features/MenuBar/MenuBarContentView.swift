@@ -62,8 +62,12 @@ struct MenuBarContentView: View {
         .padding(10)
         .frame(width: 260)
         // Opening the menu bar window is a visit: checks the gap (welcome
-        // back) before recording it. Never opens the main window.
-        .onAppear { appState.noteEngagement() }
+        // back) before recording it, and after a nap the pet wakes and says
+        // hello once. Never opens the main window.
+        .onAppear {
+            appState.noteEngagement()
+            companion.noteVisit()
+        }
     }
 
     /// First untimed task for today (or captured today), so the menu still
@@ -98,7 +102,7 @@ struct MenuBarContentView: View {
                 if showPet {
                     Text(companion.currentMood.emoji)
                         .font(.system(size: 14))
-                        .help(companion.currentMood.message)
+                        .help(companion.currentMessage)
                 }
             }
 

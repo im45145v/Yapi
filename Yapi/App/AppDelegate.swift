@@ -35,6 +35,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let container = ModelStore.shared
         UsageTracker.shared.configure(container: container)
         try? RankingService().autoRestStaleTasks(in: ModelContext(container))
+        // Pet: the tally is at least what the tasks show, then nap while he is away.
+        CompanionService.syncTallyWithTasks(context: ModelContext(container))
+        CompanionService.shared.startNapWatch()
         NotificationService.shared.refresh()
         MainActor.assumeIsolated {
             // A focus session left open by a quit or crash: resume it if it
