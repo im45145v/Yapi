@@ -36,6 +36,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         try? RankingService().autoRestStaleTasks(in: ModelContext(container))
         NotificationService.shared.refresh()
         MainActor.assumeIsolated {
+            // A focus session left open by a quit or crash: resume it if it
+            // could still be running, close it otherwise. Never opens a window.
+            FocusSessions.recoverAtLaunch(context: container.mainContext, appState: AppState.shared, companion: CompanionService.shared)
             HabitReminderScheduler.shared.start()
             // Optional app cues for When / I'll plans (off by default).
             CueWatcher.shared.syncWithSetting()
