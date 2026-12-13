@@ -1,10 +1,13 @@
 import SwiftUI
+import SwiftData
 
 // Optional companion pet. Simple moods only.
 // NEVER decays, never gets sad, never leaves, never punishes.
+// The rules (napping, effort, tally, daily novelty) live in
+// Core/Companion/CompanionLogic.swift.
 
 enum PetMood: String {
-    case idle, curious, working, happy, napping
+    case idle, curious, working, happy, napping, greeting
 
     var emoji: String {
         switch self {
@@ -13,6 +16,7 @@ enum PetMood: String {
         case .working: return "🐈‍⬛"
         case .happy: return "😸"
         case .napping: return "😴"
+        case .greeting: return "😺"
         }
     }
 
@@ -23,6 +27,7 @@ enum PetMood: String {
         case .working: return Copy.petWorking
         case .happy: return Copy.petCheering
         case .napping: return Copy.petNapping
+        case .greeting: return Copy.petGreeting
         }
     }
 }
@@ -52,35 +57,149 @@ struct CompanionPetView: View {
     }
 }
 
-/// App-wide pet state. Celebrates effort, then goes back to calm.
+/// "142 things done, came back 37 times". Only ever grows, so it never
+/// shows anything missed. Hidden until there is something to show.
+struct PetTallyLine: View {
+    var asCard = false
+    @AppStorage(CompanionStore.doneTotalKey) private var doneTotal = 0
+    @AppStorage(CompanionStore.cameBackTotalKey) private var cameBackTotal = 0
+
+    var body: some View {
+        if let line = CompanionLogic.tallyLine(CompanionLogic.Tally(doneTotal: doneTotal, cameBackTotal: cameBackTotal)) {
+            if asCard {
+                Label(line, systemImage: "leaf")
+                    .font(DesignTokens.Typography.body)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .glassCard()
+            } else {
+                Text(line)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+/// App-wide pet state. Celebrates effort, naps while you are away, is glad
+/// to see you, then goes back to calm.
 final class CompanionService: ObservableObject {
     static let shared = CompanionService()
     static let enabledKey = "yapi.pet.enabled"
 
     @Published private(set) var currentMood: PetMood = .idle
+    /// A reaction's own words (for example a bigger cheer for a hard task).
+    @Published private(set) var messageOverride: String?
     private var resetWork: DispatchWorkItem?
+    private var napTimer: Timer?
+
+    /// What the pet says right now. While idle it is today's small behaviour,
+    /// which changes from day to day.
+    var currentMessage: String {
+        if let message = messageOverride { return message }
+        if currentMood == .idle { return Self.idleLine(now: Date()) }
+        return currentMood.message
+    }
+
+    static func idleLine(now: Date) -> String {
+        let day = CompanionLogic.dayIndex(for: now, calendar: .current)
+        return CompanionLogic.novelty(seed: CompanionStore.noveltySeed, dayIndex: day).line
+    }
+
+    // MARK: - Reactions
 
     func reactToTaskCompletion(_ task: TaskItem) {
-        // Hard things and things you kept coming back to get the big reaction.
-        if task.markedAsHard || task.returnCount >= 2 {
-            show(.happy, for: 4)
-        } else {
-            show(.happy, for: 1.5)
-        }
+        // Effort, not counts: hard things and things you kept coming back to
+        // get the bigger reaction.
+        let points = CompanionLogic.effortPoints(isHard: task.markedAsHard, returnCount: task.returnCount)
+        let cheer = CompanionLogic.cheer(forEffort: points)
+        markSeen()
+        show(.happy, message: cheer.message, for: cheer.seconds)
     }
 
     /// A habit check-in: a small smile. Missed days never change the pet.
-    func reactToHabit() { show(.happy, for: 1.5) }
-    func reactToFocusStart() { show(.working, for: nil) }
-    func reactToFocusEnd() { show(.happy, for: 4) }
-    func reactToReturn() { show(.happy, for: 3) }
+    func reactToHabit() { markSeen(); show(.happy, for: 1.5) }
+    func reactToFocusStart() { markSeen(); show(.working, for: nil) }
+    func reactToFocusEnd() { markSeen(); show(.happy, for: 4) }
+    func reactToReturn() { markSeen(); show(.happy, for: 3) }
     func rest() { show(.napping, for: nil) }
 
-    private func show(_ mood: PetMood, for seconds: TimeInterval?) {
+    // MARK: - Away and back
+
+    /// Call when you look at Yapi (menu bar window or main window). After a
+    /// nap the pet wakes and greets you once; otherwise it just notes the visit.
+    func noteVisit(now: Date = Date()) {
+        let presence = CompanionLogic.visit(lastSeen: CompanionStore.lastSeen, now: now, calendar: .current)
+        CompanionStore.lastSeen = now
+        // Mid focus session the pet keeps working beside you.
+        guard currentMood != .working else { return }
+        if presence == .greeting {
+            // A short beat curled up, then glad to see you.
+            show(.napping, for: nil)
+            let work = DispatchWorkItem { [weak self] in self?.show(.greeting, for: 6) }
+            resetWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
+        } else if currentMood == .napping {
+            show(.idle, for: nil)
+        }
+    }
+
+    /// Checks now and every few minutes whether you have been away long
+    /// enough for a nap. Started once at launch. Never during a focus session.
+    func startNapWatch() {
+        checkNap()
+        guard napTimer == nil else { return }
+        napTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
+            self?.checkNap()
+        }
+    }
+
+    private func checkNap(now: Date = Date()) {
+        guard currentMood != .working, currentMood != .napping, currentMood != .greeting else { return }
+        if CompanionLogic.mood(lastSeen: CompanionStore.lastSeen, now: now, calendar: .current) == .napping {
+            rest()
+        }
+    }
+
+    private func markSeen() { CompanionStore.lastSeen = Date() }
+
+    // MARK: - Tally
+
+    /// At launch: makes sure the tally is at least what the tasks themselves
+    /// show (finished tasks, returns made), so tasks finished before the tally
+    /// existed, or brought over from a backup, count too. Only ever raises it.
+    static func syncTallyWithTasks(context: ModelContext) {
+        guard let tasks = try? context.fetch(FetchDescriptor<TaskItem>()) else { return }
+        var done = 0
+        var cameBack = 0
+        var marked = false
+        for task in tasks {
+            cameBack += max(task.returnCount, 0)
+            if task.completed {
+                done += 1
+                if !task.countedInDoneTally {
+                    task.countedInDoneTally = true
+                    marked = true
+                }
+            }
+        }
+        CompanionStore.tally = CompanionStore.tally.merged(with: CompanionLogic.Tally(doneTotal: done, cameBackTotal: cameBack))
+        if marked { try? context.save() }
+    }
+
+    // MARK: - Mood timing
+
+    private func show(_ mood: PetMood, message: String? = nil, for seconds: TimeInterval?) {
         resetWork?.cancel()
         currentMood = mood
+        messageOverride = message
         guard let seconds else { return }
-        let work = DispatchWorkItem { [weak self] in self?.currentMood = .idle }
+        let work = DispatchWorkItem { [weak self] in
+            self?.currentMood = .idle
+            self?.messageOverride = nil
+        }
         resetWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
