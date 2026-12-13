@@ -79,6 +79,16 @@ Bundle id: `com.yapi.Yapi`.
 - [ ] Under the Now line: "Free until 3:30 PM" when nothing runs, "Free from 4 to 5:30 PM" while a block runs. Gaps under 15 minutes are skipped. Timed tasks, habits and calendar events all count as busy. (#9)
 - [ ] A timed habit earlier today fades like a past task. (#9)
 - [ ] An undated task untouched for a long time: on the first visit of the day it rests, and Today updates straight away. Nothing is deleted. (#6)
+- [ ] With a few timed blocks earlier today, open the main window on Today: it opens with the Now line at the top and the current block in view, no animation. Scroll up: the earlier blocks and the header are there. (#28)
+- [ ] Step to yesterday with the arrow, then press Back to today: it scrolls gently to the Now line. With Reduce Motion on it jumps there instead. Other days open at the top. (#28)
+- [ ] With calendar events on (Mac Calendar or Google), Today: "From your calendar" sits below the timeline, events that have ended are gone, all-day ones stay, at most three show and "and N more" opens the rest. Another day lists its ended events too. (#28)
+- [ ] A day with no timed tasks but a timed calendar event: "Nothing with a time today. The day is open." does not show. With no timed events either, it does. (#28)
+- [ ] Set `yapi.lastOpened` three days back (as in section 4) and open Today: the welcome back card shows at most three things, has no pet face of its own, and Today does not scroll. None of the card's tasks are listed again under Any time today. Tasks from earlier days sit in a closed "From earlier days" line with no number; open it to see them. List still shows them all. (#28)
+- [ ] With the card showing, tick a card task on the card: it leaves the card, a reminder for it does not fire, the pet cheers and the tally goes up by one. Tick a card task on the timeline instead: it leaves the card too. (#28)
+- [ ] On that return the sidebar pet says "Oh, you're here. Good to see you." once, not "You did it.". Switch to List and back to Today: no second hello. (#28)
+- [ ] A timed task in a folder from your list: no folder chip on its row, the colour bar shows the folder and hovering the bar names it. Remove that folder in Settings: the chip comes back on the row. (#28)
+- [ ] A task with a stated length ("write 30 min at 4pm") and a "Guess how long" guess: the row shows "30m" by the time and no "Guessed N min" line. List still shows the guess. (#28)
+- [ ] VoiceOver, Today: section titles and the Now line are read as headings; the current block's time left is read once, by its bar. (#28)
 
 ## 6. Focus and timers
 

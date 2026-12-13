@@ -15,8 +15,10 @@ cloud. This note compares three ways to show his calendar in Yapi.
   signs in to Google and holds no token, key or secret.**
 - Read only: Yapi never creates, edits or deletes events. Events are read
   for the day being shown and are **not copied into Yapi's store**.
-- Shown in Today as "From your Mac Calendar" (time, colour, title, calendar
-  name), separate from Yapi tasks. No check boxes, no shame.
+- Shown in Today as "From your calendar" (time, colour, title, calendar
+  name), below the day's timeline, separate from Yapi tasks. On today, events
+  that have ended are left out (all-day ones stay) and after three the rest
+  fold under "and N more". No check boxes, no shame.
 - Data leaving the Mac because of Yapi: **none**. (Apple's own Calendar sync
   with Google happens whether Yapi exists or not.)
 - Entitlement added: `com.apple.security.personal-information.calendars`;
