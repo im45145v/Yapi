@@ -43,6 +43,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // could still be running, close it otherwise. Never opens a window.
             FocusSessions.recoverAtLaunch(context: container.mainContext, appState: AppState.shared, companion: CompanionService.shared)
             HabitReminderScheduler.shared.start()
+            // Optional app cues for When / I'll plans (off by default).
+            CueWatcher.shared.syncWithSetting()
             // Optional daily backup to a folder he picked (off by default).
             BackupService.autoExportIfDue(context: container.mainContext)
             // Optional Composio Google Calendar (off by default): check the connection.
