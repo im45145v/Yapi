@@ -83,9 +83,11 @@ struct PomodoroView: View {
             HStack {
                 Button(Copy.cancel) { dismiss() }
                     .buttonStyle(SoftButtonStyle())
+                    .keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(Copy.pomodoroStart, action: start)
                     .buttonStyle(PrimaryButtonStyle())
+                    .keyboardShortcut(.defaultAction)
             }
         }
         .onAppear {
@@ -109,6 +111,8 @@ struct PomodoroView: View {
                 Text(String(format: Copy.pomodoroRunning, left / 60, left % 60))
                     .font(DesignTokens.Typography.timer)
                     .monospacedDigit()
+                    .accessibilityLabel(Copy.a11yTimeLeft)
+                    .accessibilityValue(Format.spokenMinutes(TimeInterval(left)))
 
                 if left == 0 {
                     Text(Copy.pomodoroTimeUp)
@@ -148,6 +152,7 @@ struct PomodoroView: View {
                     dismiss()
                 }
                 .buttonStyle(PrimaryButtonStyle())
+                .keyboardShortcut(.defaultAction)
             }
         }
     }

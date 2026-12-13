@@ -80,6 +80,7 @@ struct SettingsView: View {
                         Image(systemName: "arrow.right")
                             .font(.system(size: 10))
                             .foregroundStyle(DesignTokens.Colors.textTertiary)
+                            .accessibilityHidden(true)
                         Text(item.written)
                         Spacer()
                         Button {
@@ -91,6 +92,7 @@ struct SettingsView: View {
                         .buttonStyle(.plain)
                         .foregroundStyle(DesignTokens.Colors.textSecondary)
                         .help(Copy.settingsSpellingRemove)
+                        .accessibilityLabel(Copy.settingsSpellingRemove)
                     }
                 }
                 HStack {
@@ -98,6 +100,7 @@ struct SettingsView: View {
                     Image(systemName: "arrow.right")
                         .font(.system(size: 10))
                         .foregroundStyle(DesignTokens.Colors.textTertiary)
+                        .accessibilityHidden(true)
                     TextField(Copy.settingsSpellingWritten, text: $newWritten)
                         .onSubmit(addCorrection)
                     Button(Copy.settingsSpellingAdd, action: addCorrection)
@@ -119,6 +122,7 @@ struct SettingsView: View {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: parser.status.isAvailable ? "sparkles" : "bolt")
                         .foregroundStyle(parser.status.isAvailable ? DesignTokens.Colors.accent : DesignTokens.Colors.textSecondary)
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(parser.status.message)
                         Text(String(format: Copy.settingsParserChain, parser.availableParsers.joined(separator: " → ")))
@@ -617,6 +621,7 @@ struct BackupImportSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button(Copy.backupCancel, action: onCancel)
+                    .keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(Copy.backupReplace) { onChoose(.replace) }
                 Button(Copy.backupMerge) { onChoose(.merge) }

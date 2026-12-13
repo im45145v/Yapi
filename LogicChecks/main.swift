@@ -114,6 +114,10 @@ check(fixedNames == ["Ashish Malla"], "corrected name flows into people: \(fixed
 check(Format.minutes(3900) == "1h 5m", "format 1h 5m")
 check(Format.minutes(1800) == "30m", "format 30m")
 check(Format.clock(65) == "1:05", "clock")
+check(Format.spokenMinutes(720) == "12 minutes", "spoken 12 minutes")
+check(Format.spokenMinutes(3900) == "1 hour 5 minutes", "spoken 1 hour 5 minutes")
+check(Format.spokenMinutes(60) == "1 minute" && Format.spokenMinutes(7200) == "2 hours", "spoken singular and whole hours")
+check(Format.spokenMinutes(10) == "Less than a minute" && Format.spokenMinutes(0) == "0 minutes", "spoken under a minute and zero")
 
 // Usage engine
 var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "Asia/Kolkata")!

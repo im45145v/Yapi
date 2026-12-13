@@ -900,6 +900,58 @@ Check on a Mac:
 7. Tick a task, untick it, work longer, tick again: the second tick records
    the new time.
 
+## 13 Dec 2026: accessibility pass (branch yapi-v2-a11y). NOT Mac-compiled yet
+
+Nothing looks different for sighted users. Every change is an accessibility
+modifier, a keyboard shortcut, or (only with Reduce motion on) a still circle.
+
+- **VoiceOver labels.** Icon-only buttons now say what they do: day and
+  period arrows, Done ticks in Today, the list and Welcome back, habit check
+  circles, folder move up and down, spelling Remove, journal Back 10 seconds,
+  the event card close button, and the menu bar icon itself ("Yapi").
+  Decorative symbols (menu rows, section doors, chips, empty states, arrows
+  between words, folder icons, insight icons) are hidden so VoiceOver no
+  longer reads symbol names like "repeat" or "arrow right". Strings live in
+  `Copy.swift` under `a11y...`.
+- **Time in words.** The focus ring, the menu bar Now bar, the flexible
+  timer and "25m left" lines read as "Time left, 12 minutes", not shapes or
+  "25 m". New pure helper `Format.spokenMinutes` (same rounding as
+  `Format.minutes`), checked in `LogicChecks`. Where time went in Patterns
+  reads app name and minutes, not the bar.
+- **Not by color alone.** Timeline rows say "Happening now" or "Earlier";
+  Mac calendar rows the same; done tasks, habits and calendar blocks say
+  "Done"; today's cell in Week and Month says "Today"; mood, weekday, folder
+  colour and folder icon pickers mark the picked one as selected.
+- **Things you could only click or hover.** The menu bar Now / Next line has
+  VoiceOver actions Done, Snooze 15 minutes and Tomorrow (the buttons only
+  appear on hover). Habit tracker rows, week day headers and month cells can
+  be opened with VoiceOver.
+- **Reduce motion.** The two circles that pulse with your voice (capture bar
+  and journal recorder) stay still. Everything else already went through
+  `DesignTokens.Animation`, which turns animations off, and the pet's bob
+  already stopped repeating.
+- **Keyboard.** Return and Escape now work in the method sheets (when, tiny
+  step, thought check, guess how long, flexible timer, weekly review), the
+  journal recorder (Escape) and the backup import sheet (Escape).
+
+Check on a Mac (System Settings > Accessibility):
+- It builds (`accessibilityAction(named:)`, `AccessibilityTraits.isSelected`
+  ternaries, `accessibilityValue` with an empty string).
+- VoiceOver on, menu bar window: the icon reads "Yapi"; the Now line reads
+  title and "12 minutes left"; the bar under it reads "Time left, 12 minutes";
+  VO actions menu (VO+Command+Space) on the Now line offers Done and the
+  snoozes; rows and doors read their words only.
+- VoiceOver on, Focus: the ring reads "Time left" with minutes, updating.
+- VoiceOver on, Today: arrows read "Previous day" and "Next day"; the current
+  block says "Happening now", earlier ones "Earlier"; Done buttons read "Done".
+- VoiceOver on, Calendar: Week items say Habit, Task or Calendar event and
+  Done; clicking a day header with VO opens the day.
+- Reduce motion on: the pet sits still in Focus and the flexible timer; the
+  capture bar and journal recorder circles do not pulse; the focus ring and
+  menu bar bars step without easing.
+- Return and Escape in each method sheet; Return in a multi-line field of the
+  thought check saves (standard Mac behaviour; say if that feels too eager).
+
 ## Get ready line for the next calendar event (13 Dec 2026, branch yapi-v2-get-ready)
 
 Written without a Swift toolchain; the CI build is the first compile.

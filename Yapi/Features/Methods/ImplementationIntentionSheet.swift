@@ -56,12 +56,14 @@ struct ImplementationIntentionSheet: View {
                 Spacer()
                 Button(Copy.cancel) { dismiss() }
                     .buttonStyle(SoftButtonStyle())
+                    .keyboardShortcut(.cancelAction)
                 Button(Copy.save) {
                     task.implementationIntention = preview
                     task.touch()
                     dismiss()
                 }
                 .buttonStyle(PrimaryButtonStyle())
+                .keyboardShortcut(.defaultAction)
                 .disabled(preview.isEmpty)
             }
         }

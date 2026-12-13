@@ -49,6 +49,7 @@ struct CaptureHistoryView: View {
                 .foregroundStyle(record.spoken ? DesignTokens.Colors.recording : DesignTokens.Colors.accent)
                 .frame(width: 18)
                 .help(record.spoken ? Copy.capturesSpoken : Copy.capturesTyped)
+                .accessibilityLabel(record.spoken ? Copy.capturesSpoken : Copy.capturesTyped)
             VStack(alignment: .leading, spacing: 3) {
                 Text(record.text)
                     .font(DesignTokens.Typography.body)
