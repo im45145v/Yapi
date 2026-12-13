@@ -62,6 +62,10 @@ struct CaptureView: View {
     /// Several tasks being typed: a short preview list.
     @State private var previews: [ParsedTaskData] = []
     @State private var userEdited = false
+    /// He picked a folder on the chip; `folderGuess` is what the chip showed
+    /// before his first pick (nil = Inbox). Teaches FolderLearning on save.
+    @State private var folderPicked = false
+    @State private var folderGuess: String?
     @State private var note: String?
     @State private var noteAction: NoteAction?
     @State private var batch: [SavedItem] = []
@@ -602,7 +606,7 @@ struct CaptureView: View {
         let name = data.inferredFolder ?? Folder.inboxName
         return Menu {
             ForEach(folders) { folder in
-                Button(folder.name) { edit { d in d.inferredFolder = folder.name == Folder.inboxName ? nil : folder.name } }
+                Button(folder.name) { pickFolder(folder.name) }
             }
         } label: {
             ChipView(text: name, icon: DesignTokens.Colors.folderIcon(name), color: DesignTokens.Colors.folder(name), compact: true)
@@ -669,6 +673,7 @@ struct CaptureView: View {
         parsed = nil
         previews = []
         userEdited = false
+        folderPicked = false
         mode = .starting
         speech.contextualHints = speechHints()
         listenTask = Task { @MainActor in
@@ -794,6 +799,7 @@ struct CaptureView: View {
             habitPreview = nil
             actionPreview = nil
             userEdited = false
+            folderPicked = false
             return
         }
         let parts = parser.segments(raw)
@@ -805,6 +811,7 @@ struct CaptureView: View {
             actionPreview = nil
             parsed = nil
             userEdited = false
+            folderPicked = false
             return
         }
         previews = []
@@ -908,6 +915,17 @@ struct CaptureView: View {
         scheduleParse(inputText)
     }
 
+    /// A folder from the chip. Remembers the guess it replaced, so saving can
+    /// teach the folder guess (FolderLearning) when the two differ.
+    private func pickFolder(_ name: String) {
+        guard let current = parsed else { return }
+        if !folderPicked {
+            folderGuess = current.inferredFolder
+            folderPicked = true
+        }
+        edit { d in d.inferredFolder = name == Folder.inboxName ? nil : name }
+    }
+
     private func edit(_ change: (inout ParsedTaskData) -> Void) {
         guard var current = parsed else { return }
         change(&current)
@@ -954,6 +972,14 @@ struct CaptureView: View {
         if speech.isRecording { speech.cancel() }
         for id in replacingTaskIDs { deleteTask(id: id) }
         replacingTaskIDs = []
+
+        // He changed the folder chip away from the guess: the title's words
+        // learn where this kind of task goes (only on this Mac).
+        if edited, folderPicked, datas.count == 1, let data = datas.first {
+            let segment = parts.first ?? heard
+            FolderLearning.learn(title: data.title.isEmpty ? segment : data.title, chosen: data.inferredFolder,
+                                 guessed: folderGuess, folders: FolderCatalog.current)
+        }
 
         var newIDs: [UUID] = []
         var madeHabit = false
@@ -1038,6 +1064,7 @@ struct CaptureView: View {
         actionPreview = nil
         parsed = nil
         userEdited = false
+        folderPicked = false
         syncRecent()
         mode = .saved
         inputText = ""
@@ -1066,6 +1093,7 @@ struct CaptureView: View {
         syncRecent()
         inputText = item.segment
         userEdited = false
+        folderPicked = false
         startTyping(note: nil)
     }
 

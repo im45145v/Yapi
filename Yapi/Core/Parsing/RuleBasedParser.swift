@@ -2,7 +2,7 @@ import Foundation
 import NaturalLanguage
 
 /// Always-available parser. No network, no model, instant.
-/// NSDataDetector for dates, whole-word keywords for folders, NLTagger + light
+/// NSDataDetector for dates, whole-word keywords (then learned words) for folders, NLTagger + light
 /// heuristics for people. It is also the deterministic base the on-device model refines.
 final class RuleBasedParser: TaskParser {
     var isAvailable: Bool { true }
@@ -42,8 +42,13 @@ final class RuleBasedParser: TaskParser {
         let when = extractWhen(from: textForDates, now: now)
         if let range = when.range { removable.append(range) }
 
-        // 3. Folder (nil = unsure = Inbox)
-        let folder = TextRules.classifyFolder(trimmed, folders: folders)
+        // 3. Folder (nil = unsure = Inbox). A folder's own words decide first;
+        // otherwise what his folder changes taught (FolderLearning), only on a
+        // clear lead. Fixed folders (checks) skip the learning so they stay
+        // predictable.
+        let folder = fixedFolders == nil
+            ? FolderLearning.guess(trimmed, folders: folders, votes: FolderLearning.load())
+            : TextRules.classifyFolder(trimmed, folders: folders)
 
         // 4. People
         let people = TextRules.uniqueNames(taggedNames(in: trimmed) + TextRules.heuristicNames(in: trimmed), input: trimmed)
