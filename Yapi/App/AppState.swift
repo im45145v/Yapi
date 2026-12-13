@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 import Combine
 
 enum MainSection: String, CaseIterable, Identifiable, Hashable {
@@ -39,7 +40,9 @@ final class AppState: ObservableObject {
     static let shared = AppState()
 
     @Published var selectedSection: MainSection = .today
-    /// Shown once per launch after a gap of 2+ days. Never says how long.
+    /// Set on the first visit after a gap of 2+ calendar days (checked at
+    /// launch and on every visit, see noteEngagement). Stays until he presses
+    /// Continue on the card. Never says how long.
     @Published var showingReturnCard: Bool = false
     @Published var activeFocusSession: FocusSession?
     /// Task picked from the timeline/menu bar to focus on.
@@ -54,21 +57,49 @@ final class AppState: ObservableObject {
     /// (Patterns, menu bar More) or yapi://weekly-review. Never on a schedule.
     @Published var showingWeeklyReview = false
 
+    /// Last time he used Yapi (menu bar opened, main window shown, capture saved).
     private static let lastOpenedKey = "yapi.lastOpened"
     let previousOpen: Date?
 
     private init() {
         previousOpen = UserDefaults.standard.object(forKey: Self.lastOpenedKey) as? Date
-        if let previousOpen {
-            let gap = Calendar.current.dateComponents([.day], from: previousOpen, to: Date()).day ?? 0
-            showingReturnCard = gap >= 2
-        }
-        markAppOpened()
+        // Launch (often at login) isn't him using Yapi, so it only checks the
+        // gap and records nothing. The first real visit records it.
+        showingReturnCard = ReturnLogic.isReturn(lastEngaged: previousOpen, now: Date(), calendar: .current)
     }
 
-    /// Records "now" as the last visit. Doesn't hide a welcome-back already showing.
-    func markAppOpened() {
-        UserDefaults.standard.set(Date(), forKey: Self.lastOpenedKey)
+    /// Call whenever he actually uses Yapi. Checks the gap against the last
+    /// visit before recording this one, so a long absence while the app kept
+    /// running (launch at login) still brings the welcome back card. Never
+    /// opens a window: the card waits in Today for his next open. The first
+    /// visit of each calendar day also lets stale undated tasks rest.
+    func noteEngagement(now: Date = Date()) {
+        let defaults = UserDefaults.standard
+        let last = defaults.object(forKey: Self.lastOpenedKey) as? Date
+        let calendar = Calendar.current
+        if !showingReturnCard && ReturnLogic.isReturn(lastEngaged: last, now: now, calendar: calendar) {
+            showingReturnCard = true
+        }
+        let firstToday = ReturnLogic.isFirstEngagementOfDay(lastEngaged: last, now: now, calendar: calendar)
+        defaults.set(now, forKey: Self.lastOpenedKey)
+        if firstToday { restStaleTasks(now: now) }
+    }
+
+    private func restStaleTasks(now: Date) {
+        let work: @Sendable () -> Void = {
+            MainActor.assumeIsolated {
+                do {
+                    try RankingService().autoRestStaleTasks(in: ModelStore.shared.mainContext, now: now)
+                } catch {
+                    ylog("Yapi: auto-rest failed \(error.localizedDescription)")
+                }
+            }
+        }
+        if Thread.isMainThread {
+            work()
+        } else {
+            DispatchQueue.main.async { work() }
+        }
     }
 
     /// From the calendar: show that day's timeline.
