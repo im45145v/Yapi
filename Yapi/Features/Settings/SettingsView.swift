@@ -28,7 +28,7 @@ struct SettingsView: View {
             Section(Copy.settingsGeneral) {
                 Toggle(Copy.settingsLaunchAtLogin, isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, newValue in setLaunchAtLogin(newValue) }
-                LabeledContent(Copy.settingsHotkey, value: Copy.hotkeyDisplay)
+                CaptureShortcutSettingsRow()
                 Toggle(Copy.captureListenSetting, isOn: $listenOnHotkey)
                 Text(Copy.captureListenSettingHelp)
                     .font(DesignTokens.Typography.caption)
