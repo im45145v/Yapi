@@ -36,7 +36,8 @@ enum DesignTokens {
         static let recording = Color(hex: "#9B87E0") // calm violet instead of a red dot
         static let pastFaded = Color(nsColor: .quaternaryLabelColor)
 
-        // Folder colours (soft, low saturation), matched to FolderSeed
+        // Folder colours (soft, low saturation). Defaults match FolderSeed; his
+        // own colours and folders come from FolderCatalog.
         static let university = Color(hex: "#7C8CE0")
         static let work = Color(hex: "#E9A86A")
         static let friends = Color(hex: "#7CC9A0")
@@ -44,12 +45,13 @@ enum DesignTokens {
         static let inbox = Color(hex: "#9A9AA3")
 
         static func folder(_ name: String?) -> Color {
-            if let seed = FolderSeed.named(name) { return Color(hex: seed.colorHex) }
+            // No folder means Inbox, in whatever colour he gave it.
+            if let seed = FolderSeed.named(name ?? FolderSeed.inboxName) { return Color(hex: seed.colorHex) }
             return inbox
         }
 
         static func folderIcon(_ name: String?) -> String {
-            FolderSeed.named(name)?.iconName ?? "tray.fill"
+            FolderSeed.named(name ?? FolderSeed.inboxName)?.iconName ?? "tray.fill"
         }
     }
 

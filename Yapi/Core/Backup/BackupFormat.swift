@@ -37,6 +37,8 @@ struct YapiBackup: Codable, Equatable {
         var iconName: String
         var keywords: [String]
         var sortOrder: Int
+        /// The on-device model's key for a default folder. Missing in older files.
+        var modelKey: String? = nil
     }
 
     struct PersonDTO: Codable, Equatable {
