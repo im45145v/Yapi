@@ -1485,3 +1485,44 @@ marked #28.
 
 - The pebble tick in Today (Any time, Someday, From earlier days) now uses the shared `TimelineTaskRow.complete`, so it cancels the task's reminders like the river and the welcome back card.
 - Mark done on the focus summary also cancels reminders. Before, a reminder could still fire for a task ticked in those two places.
+
+## 13 Dec 2026: Today keeps its header and the welcome back card in view (branch yapi-v2-today-fixes). NOT Mac-compiled yet
+
+A read-only review of #28 found five small problems in Today. No data or
+model changes.
+
+- **Scroll to Now.** It put the Now line at the very top on every open, so
+  the header (day arrows, Back to today, Quick capture), the first thing and
+  Today's habits were scrolled away, and pressing the right arrow from
+  yesterday moved the header out from under the pointer. The decision is now
+  `TodayLogic.scrollTarget`: only on today; never after a day arrow; to the
+  Now line only on open, after Back to today or after Continue, and only when
+  earlier blocks sit above it and neither the welcome back card nor the first
+  thing shows. The Now line lands a quarter of the way down
+  (`TodayLogic.nowLineAnchorY`), so with a block or two above it the header
+  stays in view.
+- **Welcome back card off screen.** The page top has an id. When
+  `showingReturnCard` turns on (for example from the menu bar while the window
+  is open and scrolled) Today scrolls to the top; when Continue turns it off,
+  Today follows the rule above. The card is checked again inside the deferred
+  scroll, so a card that arrives meanwhile is not pushed off screen.
+- **First thing shown twice.** The card's tasks are ranked from the listed
+  tasks, which leave out today's first thing.
+- **Ticks forget the first thing.** `TimelineTaskRow.complete` (river,
+  welcome back card, pebbles) now calls `FirstThingStore.clearIfPicked`, as the
+  menu bar and the first thing card already did.
+- **"Nothing with a time today".** It read every timed event, ended ones
+  included, while the calendar section hides ended events on today, so the
+  line and the section could both be missing. It now uses
+  `TodayLogic.noTimedEventsListed`: timed events the section lists (shown or
+  folded under "and N more"); all-day events never count.
+
+LogicChecks: new `tf` checks for the scroll rules and the nothing timed line.
+No existing check changed.
+
+Worth a look: `clearIfPicked` removes dotted `yapi.firstThing.*` keys, which
+`@AppStorage` may not see until the view reloads (the same path the menu bar
+already uses). If the first thing card comes back after Undo, that is why.
+
+Check on a Mac: see "5. Day and timeline" in `docs/MAC-CHECKS.md`, the lines
+marked #30.
