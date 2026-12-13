@@ -25,6 +25,8 @@ everything on your Mac.
 - **Get ready line** (opt in): one quiet countdown to the time to get ready for your next timed event.
 - **VoiceOver, reduce motion and keyboard** support across the day, focus and menu bar.
 
+To test all of v2 on a Mac in one sitting, follow [`docs/MAC-CHECKS.md`](docs/MAC-CHECKS.md).
+
 Notes for each change are in [`docs/V2-NOTES.md`](docs/V2-NOTES.md). Contributors and coding
 agents start with [`CLAUDE.md`](CLAUDE.md).
 
