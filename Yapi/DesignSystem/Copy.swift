@@ -336,6 +336,7 @@ enum Copy {
     static let settingsCaptureShortcutListening = "Press the new shortcut"
     static let settingsCaptureShortcutListeningHelp = "Hold ⌘, ⌥ or ⌃ with a key. Esc cancels."
     static let settingsCaptureShortcutInUse = "That shortcut is in use. Kept the old one."
+    static let settingsCaptureShortcutTypingKey = "Apps use that one for typing. Add another key like ⌃ or ⌥."
     static let settingsLaunchAtLogin = "Open Yapi when I log in"
     static let settingsLoginItemProblem = "macOS didn't allow that right now. You can add Yapi in System Settings → General → Login Items."
     static let settingsPet = "Show the companion"

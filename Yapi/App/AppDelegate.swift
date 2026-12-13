@@ -163,7 +163,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }, 1, &eventType, selfPointer, &hotKeyHandler)
 
         let saved = HotkeyShortcut.load(from: .standard)
-        if registerHotkey(saved) == noErr {
+        // A saved key other apps type with (⌘V, ⌥E) is never registered.
+        if saved.isAcceptable, registerHotkey(saved) == noErr {
             currentHotkey = saved
         } else if saved != .default, registerHotkey(.default) == noErr {
             // The saved one can't be had right now; the default still works.
@@ -171,6 +172,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             currentHotkey = saved
         }
+        // The menu shows what is registered, which after a fallback is not what is saved.
+        NotificationCenter.default.post(name: .yapiHotkeyChanged, object: nil)
     }
 
     /// The stored shortcut as last seen, so only a real change is acted on.
@@ -231,7 +234,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Swaps the capture shortcut. If the new one can't be registered (taken,
     /// or not allowed), the old one goes back and nothing is saved.
     func changeHotkey(to shortcut: HotkeyShortcut) -> Bool {
-        guard shortcut.isValid else {
+        guard shortcut.isAcceptable else {
             resumeHotkey()
             return false
         }

@@ -407,7 +407,7 @@ struct TimelineTaskRow: View {
                 }
                 if isNow, let current = progress, let end = task.endTime {
                     TimelineDrainingBar(fractionLeft: current.fractionLeft,
-                                        valueText: String(format: Copy.menuBarLeft, Format.minutes(end.timeIntervalSince(now))))
+                                        valueText: String(format: Copy.menuBarLeft, Format.spokenMinutes(end.timeIntervalSince(now))))
                 }
                 if overlapsPrevious {
                     Label(Copy.timelineSameTime, systemImage: "square.on.square")

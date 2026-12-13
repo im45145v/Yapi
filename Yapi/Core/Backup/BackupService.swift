@@ -290,6 +290,8 @@ enum BackupService {
         try context.save()
         FolderStore.prepare(container: context.container)
         HabitReminderScheduler.shared.refresh()
+        // A restored app-cue toggle takes effect now, not at next launch.
+        CueWatcher.shared.syncWithSetting()
         return safetyCopy
     }
 

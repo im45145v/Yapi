@@ -23,6 +23,15 @@ enum CompanionStore {
         }
     }
 
+    /// Delete all data, chosen by him in Settings: the tally and the last
+    /// visit go with everything else. Never called by time passing, so the
+    /// pet still never decays. The novelty seed is not his data and stays.
+    static func forgetAll() {
+        defaults.removeObject(forKey: doneTotalKey)
+        defaults.removeObject(forKey: cameBackTotalKey)
+        defaults.removeObject(forKey: lastSeenKey)
+    }
+
     static func recordDone() { tally = tally.addingDone() }
     static func recordCameBack() { tally = tally.addingCameBack() }
 

@@ -1105,3 +1105,48 @@ Check on a Mac:
   no line. A long title truncates and the minutes stay readable.
 - Hovering the line shows "From your Mac Calendar. Starts at 3:00 PM."
 - Light and dark mode: the line is grey like other secondary text, not red.
+
+## 13 Dec 2026: capture shortcut, pet hello, tally wipe, VoiceOver values (branch yapi-v2-fixes-2). NOT Mac-compiled yet
+
+Seven fixes from a read-only review of recent merges.
+
+- **Capture shortcut is never a typing key.** While recording, ⌘ (or ⇧⌘) with a
+  letter, digit, punctuation, Tab, Return, Delete, an arrow or another editing
+  key is not taken, and neither is ⌥ (or ⇧⌥) with a key that types a character
+  or Space. Recording keeps listening and shows "Apps use that one for typing.
+  Add another key like ⌃ or ⌥." The rule is `HotkeyShortcut.clashesWithTyping`
+  and `HotkeyShortcut.isAcceptable` (LogicChecks `hk2`). AppDelegate uses the
+  same rule in `changeHotkey` and at launch, so a stored ⌘V from before this
+  fix falls back to the default and is never registered.
+- **Recording ends when Yapi stops being the active app**
+  (`NSApplication.didResignActiveNotification`): the old shortcut is registered
+  again, the same as Esc or Cancel.
+- **Menu bar shows the shortcut that is registered**, from
+  `AppDelegate.currentHotkey`, refreshed on appear and on `.yapiHotkeyChanged`.
+  AppDelegate posts that after launch registration too, so a fallback to the
+  default shows the default.
+- **Pet hello after a nap is not cut short** by a second visit within the
+  0.8 s beat (menu bar and main window together).
+- **Delete all data clears the pet's tally and last visit** (it counts the tasks
+  that are being deleted). This is his explicit wipe, never time passing; the
+  pet still never decays. The pet goes back to calm.
+- **Ticking a task during its focus session counts as coming back**, the same as
+  End then tick. Raised once, before the cheer is worked out.
+- **VoiceOver:** the timeline's time-left bar says "25 minutes left", not "25m
+  left"; the focus wedge says "Time's up, keep going if you like" at zero.
+- **Backup apply** restarts or stops the app-cue watcher to match a restored
+  setting, without a relaunch.
+
+Check on a Mac:
+- Settings, Capture shortcut, Change, press ⌘V: nothing is saved, the note
+  shows, still listening. Press ⌥E: same. Press ⌃⌥K: saved, the note goes.
+- Change, then click another app: recording stops and the old shortcut works.
+- After a change the menu bar's Speak row shows the new shortcut at once.
+- Leave Yapi alone for the nap time, then open the menu bar with the main
+  window open: the pet curls up briefly, then says hello for a few seconds.
+- Settings, Delete all data: the tally line in the pet card is gone.
+- Start focus on a task and tick it: "came back" on the task goes up by one,
+  the same as End then tick.
+- VoiceOver on the timeline's current block and on the focus timer at zero.
+- Restore a backup with app cues on (Replace) while they are off: cues work
+  without relaunch.
