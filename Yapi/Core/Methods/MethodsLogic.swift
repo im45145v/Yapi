@@ -18,33 +18,34 @@ enum MethodsLogic {
     }
 
     struct EstimateInsight {
-        let averageRatio: Double
+        /// Median of actual / guess, so one odd task can't flip the result.
+        let typicalRatio: Double
         let totalEstimates: Int
         let encouragement: String
 
         var ratioText: String {
-            if averageRatio < 0.7 { return "less time than you guess" }
-            if averageRatio < 1.3 { return "about what you guess" }
-            return "more time than you guess"
+            if typicalRatio < 0.7 { return Copy.estimateRatioLess }
+            if typicalRatio < 1.3 { return Copy.estimateRatioAbout }
+            return Copy.estimateRatioMore
         }
     }
 
-    static let encouragements = [
-        "You're learning your own rhythm. That's what this is for.",
-        "Every guess teaches you something.",
-        "You're building your own sense of time.",
-        "These guesses are practice, not a test."
-    ]
+    static var encouragements: [String] { Copy.estimateEncouragements }
 
+    /// Uses the median ratio. Records without a real actual time (0 minutes)
+    /// are left out.
     static func estimateInsight(from records: [EstimateRecord]) -> EstimateInsight? {
-        guard !records.isEmpty else { return nil }
-        let avg = records.map(\.ratio).reduce(0, +) / Double(records.count)
+        let usable = records.filter { $0.estimated > 0 && $0.actual > 0 }
+        guard let typical = DurationLearning.medianRatio(usable.map(\.ratio)) else { return nil }
+        let pool = encouragements
         // Stable per count (no random text jumping around on every redraw).
-        let text = encouragements[records.count % encouragements.count]
-        return EstimateInsight(averageRatio: avg, totalEstimates: records.count, encouragement: text)
+        let text = pool.isEmpty ? "" : pool[usable.count % pool.count]
+        return EstimateInsight(typicalRatio: typical, totalEstimates: usable.count, encouragement: text)
     }
 
-    /// Minutes from when he guessed to when he finished, at least 1.
+    /// Minutes from when he guessed to when he finished, at least 1. Kept for
+    /// reference; completing a task now uses `DurationLearning.actualMinutes`,
+    /// which prefers focus time and ignores multi-day gaps.
     static func actualMinutes(from start: Date, to end: Date) -> Int {
         max(1, Int((end.timeIntervalSince(start) / 60).rounded()))
     }
