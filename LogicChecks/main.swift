@@ -756,5 +756,54 @@ check(tlmEarlyDay.first?.start == tlmDay, "now before dayStart: gaps start at da
 check(TimelineMath.freeGaps(blocks: tlmBlocks, dayStart: tlmDay, dayEnd: tlmDayEnd, now: tlmDayEnd, minMinutes: 15).isEmpty, "now at day end: no gaps")
 check(TimelineMath.freeGaps(blocks: [], dayStart: tlmDay, dayEnd: tlmDayEnd, now: tlmAt(20), minMinutes: 15) == [TimelineMath.Span(start: tlmAt(20), end: tlmDayEnd)], "no blocks: free until day end")
 
+// Companion pet: naps while you are away, greets once, rewards effort,
+// a tally that only grows, and a small new behaviour each day
+var petCal = Calendar(identifier: .gregorian)
+petCal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+let petEvening = petCal.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 22, minute: 0))!
+let petMorning = petCal.date(from: DateComponents(year: 2026, month: 12, day: 15, hour: 8, minute: 30))!
+let petLate = petCal.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 23, minute: 30))!
+let petPastMidnight = petCal.date(from: DateComponents(year: 2026, month: 12, day: 15, hour: 0, minute: 45))!
+check(CompanionLogic.mood(lastSeen: petEvening, now: petEvening.addingTimeInterval(20 * 60), calendar: petCal) == .awake, "pet: 20 minutes away is awake")
+check(CompanionLogic.mood(lastSeen: petEvening, now: petMorning, calendar: petCal) == .napping, "pet: overnight is napping")
+check(CompanionLogic.mood(lastSeen: petMorning, now: petMorning.addingTimeInterval(4 * 3600), calendar: petCal) == .napping, "pet: a few hours away is napping")
+check(CompanionLogic.mood(lastSeen: petLate, now: petPastMidnight, calendar: petCal) == .napping, "pet: past midnight after an hour is napping")
+check(CompanionLogic.mood(lastSeen: petLate, now: petLate.addingTimeInterval(40 * 60), calendar: petCal) == .awake, "pet: a short gap across midnight is awake")
+check(CompanionLogic.mood(lastSeen: nil, now: petMorning, calendar: petCal) == .awake, "pet: first launch is awake")
+let petFirstVisit = CompanionLogic.visit(lastSeen: petEvening, now: petMorning, calendar: petCal)
+let petNextVisit = CompanionLogic.visit(lastSeen: petMorning, now: petMorning.addingTimeInterval(5 * 60), calendar: petCal)
+check(petFirstVisit == .greeting, "pet: greets on the first visit after a nap")
+check(petNextVisit == .awake, "pet: no second greeting right after")
+check(CompanionLogic.visit(lastSeen: petEvening, now: petEvening.addingTimeInterval(20 * 60), calendar: petCal) == .awake, "pet: no greeting after a short break")
+let petHardPoints = CompanionLogic.effortPoints(isHard: true, returnCount: 3)
+let petEasyPoints = CompanionLogic.effortPoints(isHard: false, returnCount: 0)
+check(petHardPoints > petEasyPoints, "pet: hard task with 3 returns outweighs an easy one (\(petHardPoints) vs \(petEasyPoints))")
+check(CompanionLogic.effortPoints(isHard: false, returnCount: -5) >= 0, "pet: effort never negative")
+check(CompanionLogic.cheer(forEffort: petHardPoints) == .big && CompanionLogic.cheer(forEffort: petEasyPoints) == .small, "pet: bigger cheer for more effort")
+var petTally = CompanionLogic.Tally()
+var petNeverDown = true
+for petStep in [1, 0, -3, 2, -1] {
+    let petNext = petTally.addingDone(petStep).addingCameBack(petStep)
+    if petNext.doneTotal < petTally.doneTotal || petNext.cameBackTotal < petTally.cameBackTotal { petNeverDown = false }
+    petTally = petNext
+}
+check(petNeverDown && petTally.doneTotal == 3 && petTally.cameBackTotal == 3, "pet: tally never decreases (\(petTally))")
+check(petTally.merged(with: CompanionLogic.Tally(doneTotal: 1, cameBackTotal: 10)) == CompanionLogic.Tally(doneTotal: 3, cameBackTotal: 10), "pet: merging keeps the larger counts")
+check(CompanionLogic.tallyLine(CompanionLogic.Tally(doneTotal: 142, cameBackTotal: 37)) == "142 things done, came back 37 times", "pet: tally in plain words")
+check(CompanionLogic.tallyLine(CompanionLogic.Tally(doneTotal: 1, cameBackTotal: 0)) == "1 thing done", "pet: one thing done")
+check(CompanionLogic.tallyLine(CompanionLogic.Tally()) == nil, "pet: nothing shown at zero")
+let petDay = CompanionLogic.dayIndex(for: petMorning, calendar: petCal)
+check(petDay == CompanionLogic.dayIndex(for: petMorning.addingTimeInterval(12 * 3600), calendar: petCal), "pet: one local day, one index")
+check(CompanionLogic.dayIndex(for: petPastMidnight, calendar: petCal) == CompanionLogic.dayIndex(for: petLate, calendar: petCal) + 1, "pet: midnight starts a new day")
+check(CompanionLogic.novelty(seed: 42, dayIndex: petDay) == CompanionLogic.novelty(seed: 42, dayIndex: petDay), "pet: same behaviour all day")
+var petAlwaysChanges = true
+var petSeenBehaviours = Set<CompanionLogic.IdleBehaviour>()
+for petD in petDay..<(petDay + 30) {
+    if CompanionLogic.novelty(seed: 42, dayIndex: petD) == CompanionLogic.novelty(seed: 42, dayIndex: petD + 1) { petAlwaysChanges = false }
+    petSeenBehaviours.insert(CompanionLogic.novelty(seed: 42, dayIndex: petD))
+}
+check(petAlwaysChanges, "pet: behaviour changes from day to day")
+check(petSeenBehaviours.count >= 4, "pet: several behaviours over a month (\(petSeenBehaviours.count))")
+
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
