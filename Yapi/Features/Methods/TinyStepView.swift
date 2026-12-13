@@ -46,6 +46,7 @@ struct TinyStepView: View {
             HStack {
                 Button(Copy.cancel) { dismiss() }
                     .buttonStyle(SoftButtonStyle())
+                    .keyboardShortcut(.cancelAction)
                 Spacer()
                 if !didStep {
                     Button(Copy.tinyStepSave) { save(done: false) }
@@ -53,10 +54,12 @@ struct TinyStepView: View {
                         .disabled(trimmed.isEmpty)
                     Button(Copy.tinyStepComplete) { didStep = true }
                         .buttonStyle(PrimaryButtonStyle())
+                        .keyboardShortcut(.defaultAction)
                         .disabled(trimmed.isEmpty)
                 } else {
                     Button(Copy.tinyStepFinish) { save(done: true) }
                         .buttonStyle(PrimaryButtonStyle())
+                        .keyboardShortcut(.defaultAction)
                 }
             }
         }
@@ -100,7 +103,8 @@ struct MoodPicker: View {
                         )
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(mood) of 5")
+                .accessibilityLabel(String(format: Copy.a11yMoodOfFive, mood))
+                .accessibilityAddTraits(value == mood ? AccessibilityTraits.isSelected : [])
             }
         }
     }

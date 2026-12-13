@@ -12,6 +12,20 @@ enum Format {
         return "\(h)h \(m)m"
     }
 
+    /// "12 minutes", "1 hour 5 minutes": the same rounding as `minutes(_:)`,
+    /// in words, for VoiceOver.
+    static func spokenMinutes(_ seconds: TimeInterval) -> String {
+        let total = max(0, Int((seconds / 60).rounded()))
+        if total == 0 && seconds > 0 { return Copy.a11yLessThanMinute }
+        let h = total / 60
+        let m = total % 60
+        let hourPart = h == 1 ? Copy.a11yOneHour : String(format: Copy.a11yHours, h)
+        let minutePart = m == 1 ? Copy.a11yOneMinute : String(format: Copy.a11yMinutes, m)
+        if h == 0 { return minutePart }
+        if m == 0 { return hourPart }
+        return hourPart + " " + minutePart
+    }
+
     /// "9:41 PM" in the user's locale.
     static func time(_ date: Date) -> String {
         let f = DateFormatter()

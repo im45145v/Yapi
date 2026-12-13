@@ -64,9 +64,11 @@ struct CalendarView: View {
             HStack(spacing: 2) {
                 Button { move(-1) } label: { Image(systemName: "chevron.left") }
                     .help(Copy.calendarPrev)
+                    .accessibilityLabel(Copy.calendarPrev)
                 Button(Copy.calendarToday) { anchor = Date() }
                 Button { move(1) } label: { Image(systemName: "chevron.right") }
                     .help(Copy.calendarNext)
+                    .accessibilityLabel(Copy.calendarNext)
             }
             .buttonStyle(.borderless)
         }
@@ -158,6 +160,7 @@ struct CalendarView: View {
                                      habits: habits.filter { $0.occurs(on: day) && !$0.isSkipped(on: day) },
                                      now: now)
                             .onTapGesture { appState.openDay(day) }
+                            .accessibilityAction { appState.openDay(day) }
                     } else {
                         Color.clear.frame(height: 70)
                     }
@@ -244,6 +247,7 @@ private struct MonthDayCell: View {
         .help(Copy.calendarOpenDay)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
+        .accessibilityValue(isToday ? Copy.whenToday : "")
         .accessibilityAddTraits(.isButton)
     }
 
@@ -370,6 +374,7 @@ private struct WeekGrid: View {
                             Text("\(cal.component(.day, from: day))")
                                 .font(DesignTokens.Typography.captionBold)
                                 .foregroundStyle(cal.isDate(day, inSameDayAs: now) ? DesignTokens.Colors.accent : DesignTokens.Colors.textPrimary)
+                                .accessibilityValue(cal.isDate(day, inSameDayAs: now) ? Copy.whenToday : "")
                         }
                         let items = untimed(on: day)
                         ForEach(Array(items.prefix(3))) { item in
@@ -377,11 +382,14 @@ private struct WeekGrid: View {
                                 Image(systemName: item.eventColor != nil ? "calendar" : (item.isHabit ? (item.done ? "checkmark.circle.fill" : "repeat") : (item.done ? "checkmark" : "circle")))
                                     .font(.system(size: 7, weight: .bold))
                                     .foregroundStyle(item.eventColor ?? (item.isHabit ? DesignTokens.Colors.success : DesignTokens.Colors.textTertiary))
+                                    .accessibilityLabel(item.eventColor != nil ? Copy.a11yCalendarEvent : (item.isHabit ? Copy.a11yHabit : Copy.a11yTask))
                                 Text(item.title)
                                     .font(.system(size: 10, design: .rounded))
                                     .lineLimit(1)
                                     .foregroundStyle(item.done ? DesignTokens.Colors.textTertiary : DesignTokens.Colors.textSecondary)
+                                    .accessibilityValue(item.done ? Copy.a11yDone : "")
                             }
+                            .accessibilityElement(children: .combine)
                         }
                         if items.count > 3 {
                             Text(String(format: Copy.calendarMore, items.count - 3))
@@ -393,6 +401,9 @@ private struct WeekGrid: View {
                     .contentShape(Rectangle())
                     .onTapGesture { appState.openDay(day) }
                     .help(Copy.calendarOpenDay)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { appState.openDay(day) }
                 }
             }
 
@@ -492,14 +503,17 @@ private struct WeekGrid: View {
             if block.isHabit {
                 Image(systemName: block.done ? "checkmark.circle.fill" : "repeat")
                     .font(.system(size: 7, weight: .bold))
+                    .accessibilityLabel(Copy.a11yHabit)
             } else if block.event != nil {
                 Image(systemName: "calendar")
                     .font(.system(size: 7, weight: .bold))
                     .foregroundStyle(block.color)
+                    .accessibilityLabel(Copy.a11yCalendarEvent)
             }
             Text(block.title)
                 .font(.system(size: 10, weight: .medium, design: .rounded))
                 .lineLimit(2)
+                .accessibilityValue(block.done ? Copy.a11yDone : "")
             Spacer(minLength: 0)
         }
         .foregroundStyle(block.done ? DesignTokens.Colors.textTertiary : DesignTokens.Colors.textPrimary)

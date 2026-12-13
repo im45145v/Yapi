@@ -108,6 +108,7 @@ struct ReturnTaskRow: View {
             }
             .buttonStyle(.plain)
             .help(Copy.taskComplete)
+            .accessibilityLabel(Copy.taskComplete)
         }
         .padding(10)
         .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: DesignTokens.CornerRadius.md))

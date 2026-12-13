@@ -53,11 +53,13 @@ struct ThoughtCheckView: View {
             HStack {
                 Button(Copy.cancel) { dismiss() }
                     .buttonStyle(SoftButtonStyle())
+                    .keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(Copy.thoughtCheckSave) {
                     saveThoughtCheck()
                 }
                 .buttonStyle(PrimaryButtonStyle())
+                .keyboardShortcut(.defaultAction)
                 .disabled(worry.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
