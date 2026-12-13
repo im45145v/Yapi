@@ -27,7 +27,7 @@ final class FocusSession {
     func end(early: Bool = false) {
         let now = Date()
         endTime = now
-        actualDuration = now.timeIntervalSince(startTime)
+        actualDuration = max(0, now.timeIntervalSince(startTime))
         endedEarly = early
         completed = true
     }
