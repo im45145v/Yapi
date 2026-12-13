@@ -110,6 +110,11 @@ struct DayTimelineView: View {
         }
         let calendarEvents = (macCalendar.events(on: day) + composio.cachedEvents(on: day)).sorted { ($0.isAllDay ? 0 : 1, $0.start) < ($1.isAllDay ? 0 : 1, $1.start) }
         let nothing = items.isEmpty && anyTime.isEmpty && anyTimeHabits.isEmpty && doneThatDay.isEmpty && calendarEvents.isEmpty
+        // Gaps are breathing room: one quiet line about the current or next free stretch.
+        let riverSpans: [TimelineMath.Span] = items.map { TimelineMath.Span(start: $0.start, end: $0.end) }
+        let eventSpans: [TimelineMath.Span] = calendarEvents.filter { !$0.isAllDay }.map { TimelineMath.Span(start: $0.start, end: $0.end) }
+        let blockSpans = riverSpans + eventSpans
+        let freeLine: String? = isToday ? freeGapLine(blocks: blockSpans, today: today, now: now, calendar: cal) : nil
 
         return ScrollView {
             VStack(alignment: .leading, spacing: DesignTokens.Spacing.lg) {
@@ -142,6 +147,12 @@ struct DayTimelineView: View {
                     ForEach(earlier) { item in riverRow(item, day: day, now: now) }
                     if isToday {
                         NowLineView(now: now)
+                        if let line = freeLine {
+                            Text(line)
+                                .font(DesignTokens.Typography.caption)
+                                .foregroundStyle(DesignTokens.Colors.textTertiary)
+                                .padding(.leading, 74)
+                        }
                     }
                     if items.isEmpty && isToday {
                         Text(Copy.timelineNoTimed)
@@ -176,6 +187,24 @@ struct DayTimelineView: View {
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
+    }
+
+    /// "Free until 3:30 PM" while nothing is on now and something comes later,
+    /// or the next free stretch while a block is on. Nil when there is nothing
+    /// worth saying (no timed blocks, or the rest of the day is already free).
+    private func freeGapLine(blocks: [TimelineMath.Span], today: Date, now: Date, calendar: Calendar) -> String? {
+        guard !blocks.isEmpty else { return nil }
+        let dayEnd = calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
+        let gaps = TimelineMath.freeGaps(blocks: blocks, dayStart: today, dayEnd: dayEnd, now: now, minMinutes: 15)
+        guard let gap = gaps.first else { return nil }
+        let runsToDayEnd = gap.end >= dayEnd
+        if gap.start <= now {
+            return runsToDayEnd ? nil : String(format: Copy.timelineFreeUntil, Format.time(gap.end))
+        }
+        if runsToDayEnd {
+            return String(format: Copy.timelineFreeFrom, Format.time(gap.start))
+        }
+        return String(format: Copy.timelineFreeFromTo, Format.time(gap.start), Format.time(gap.end))
     }
 
     @ViewBuilder
@@ -300,11 +329,13 @@ struct TimelineTaskRow: View {
     @Environment(\.modelContext) private var modelContext
     @EnvironmentObject var companion: CompanionService
 
-    private var isPast: Bool { (task.endTime ?? now) <= now }
-    private var isNow: Bool {
-        guard let start = task.scheduledTime, let end = task.endTime else { return false }
-        return start <= now && now < end
+    /// Where this block stands against now (pure rules in TimelineMath).
+    private var progress: TimelineMath.Progress? {
+        guard let start = task.scheduledTime else { return nil }
+        return TimelineMath.progress(start: start, duration: task.duration, now: now)
     }
+    private var isPast: Bool { progress.map { $0.phase == .past } ?? true }
+    private var isNow: Bool { progress?.phase == .current }
 
     var body: some View {
         HStack(alignment: .top, spacing: DesignTokens.Spacing.md) {
@@ -346,15 +377,20 @@ struct TimelineTaskRow: View {
                         ChipView(text: person.name, icon: "person.fill", color: DesignTokens.Colors.friends)
                     }
                     if isNow, let end = task.endTime {
+                        // Digits stay, but quiet: the bar below carries it.
                         Text(String(format: Copy.menuBarLeft, Format.minutes(end.timeIntervalSince(now))))
                             .font(DesignTokens.Typography.caption)
-                            .foregroundStyle(DesignTokens.Colors.accent)
+                            .foregroundStyle(DesignTokens.Colors.textSecondary)
                             .accessibilityLabel(String(format: Copy.menuBarLeft, Format.spokenMinutes(end.timeIntervalSince(now))))
                     } else if !isPast, let start = task.scheduledTime {
                         Text(Format.relative(to: start, now: now))
                             .font(DesignTokens.Typography.caption)
                             .foregroundStyle(DesignTokens.Colors.textTertiary)
                     }
+                }
+                if isNow, let current = progress, let end = task.endTime {
+                    TimelineDrainingBar(fractionLeft: current.fractionLeft,
+                                        valueText: String(format: Copy.menuBarLeft, Format.minutes(end.timeIntervalSince(now))))
                 }
                 if overlapsPrevious {
                     Label(Copy.timelineSameTime, systemImage: "square.on.square")
@@ -396,6 +432,38 @@ struct TimelineTaskRow: View {
         NotificationService.shared.cancelReminders(for: task)
         try? modelContext.save()
         companion.reactToTaskCompletion(task)
+    }
+}
+
+// MARK: - Draining bar
+
+/// Time left in the current block as a thin bar that shrinks, so the time
+/// can be seen without reading digits. Soft accent, never red. No animation
+/// when Reduce Motion is on.
+struct TimelineDrainingBar: View {
+    /// 1 at the start of the block, 0 at its end.
+    let fractionLeft: Double
+    /// Spoken value, like "25m left".
+    let valueText: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let fraction = CGFloat(min(1, max(0, fractionLeft)))
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(DesignTokens.Colors.accent.opacity(0.12))
+                Capsule()
+                    .fill(DesignTokens.Colors.accentLight.opacity(0.85))
+                    .frame(width: geo.size.width * fraction)
+            }
+        }
+        .frame(maxWidth: 240)
+        .frame(height: 4)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: fraction)
+        .accessibilityElement()
+        .accessibilityLabel(Copy.timelineTimeLeftLabel)
+        .accessibilityValue(valueText)
     }
 }
 
