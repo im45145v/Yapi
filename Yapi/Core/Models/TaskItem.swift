@@ -118,14 +118,18 @@ final class TaskItem {
 
     /// One quiet line for rows: his When / I'll plan, else the tiny next step,
     /// plus a pending time guess. Nil when none of these are set.
-    var methodsCaption: String? {
+    var methodsCaption: String? { captionLine(showingGuess: true) }
+
+    /// The same line; `showingGuess` false leaves out the pending time guess
+    /// (Today's river, where a stated length already shows beside the time).
+    func captionLine(showingGuess: Bool) -> String? {
         var parts: [String] = []
         if !implementationIntention.isEmpty {
             parts.append(implementationIntention)
         } else if !tinyNextStep.isEmpty && tinyStepCompletedAt == nil {
             parts.append(Copy.taskTinyStep + ": " + tinyNextStep)
         }
-        if !completed && estimatedMinutes > 0 && actualMinutes == 0 {
+        if showingGuess && !completed && estimatedMinutes > 0 && actualMinutes == 0 {
             parts.append(String(format: Copy.estimateGuessed, estimatedMinutes))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")

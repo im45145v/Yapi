@@ -25,6 +25,14 @@ struct DayTimelineView: View {
     @AppStorage(FirstThingLogic.enabledKey) private var firstThingOn = false
     @AppStorage(FirstThingLogic.taskIDKey) private var firstThingID = ""
     @AppStorage(FirstThingLogic.forDayKey) private var firstThingForDay = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Tasks from earlier days, folded while the welcome back card shows.
+    @State private var earlierDaysOpen = false
+    /// Calendar events past the first three, folded until opened.
+    @State private var moreEventsOpen = false
+
+    /// Today opens on the Now line, so what is on now is in view.
+    private static let nowLineID = "today-now-line"
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -116,6 +124,13 @@ struct DayTimelineView: View {
             return d > today
         } : []
         let someday = isToday ? listed.filter { $0.day == nil && !capturedToday($0) } : []
+        // The welcome back card's tasks come from the same open tasks, so a
+        // tick on the river takes one off the card too. While it shows, its
+        // tasks are not listed again under Any time, and earlier days fold away.
+        let cardShowing = appState.showingReturnCard && isToday
+        let returnTasks: [TaskItem] = cardShowing ? RankingService().topTasksForReturn(in: openTasks, now: now) : []
+        let anyTimeLists = TodayLogic.anyTimeSections(slipped: slipped, anyTime: anyTime, id: { $0.id },
+                                                      returnCardIDs: returnTasks.map(\.id), cardShowing: cardShowing)
         let doneThatDay = doneTasks.filter { task in
             guard let at = task.completedAt else { return false }
             return cal.isDate(at, inSameDayAs: day)
@@ -127,82 +142,123 @@ struct DayTimelineView: View {
         let eventSpans: [TimelineMath.Span] = calendarEvents.filter { !$0.isAllDay }.map { TimelineMath.Span(start: $0.start, end: $0.end) }
         let blockSpans = riverSpans + eventSpans
         let freeLine: String? = isToday ? freeGapLine(blocks: blockSpans, today: today, now: now, calendar: cal) : nil
+        // Below the river: ended events leave on today (all-day ones stay), three at most before "and N more".
+        let eventLists = TodayLogic.listedEvents(calendarEvents.map { TodayLogic.EventTime(start: $0.start, end: $0.end, isAllDay: $0.isAllDay) },
+                                                 now: now, isToday: isToday)
+        let shownEvents = eventLists.shown.map { calendarEvents[$0] }
+        let moreEvents = eventLists.more.map { calendarEvents[$0] }
 
-        return ScrollView {
-            VStack(alignment: .leading, spacing: DesignTokens.Spacing.lg) {
-                if appState.showingReturnCard && isToday {
-                    ReturnCardView(onDismiss: {
-                        withAnimation(DesignTokens.Animation.gentle) { appState.showingReturnCard = false }
-                    })
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-                }
+        return ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.lg) {
+                    if cardShowing {
+                        ReturnCardView(topTasks: returnTasks, onDismiss: {
+                            withAnimation(DesignTokens.Animation.gentle) { appState.showingReturnCard = false }
+                        })
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
 
-                header(now: now, day: day, isToday: isToday)
+                    header(now: now, day: day, isToday: isToday)
 
-                if let firstThing {
-                    FirstThingCard(task: firstThing)
-                        .transition(.opacity)
-                }
+                    if let firstThing {
+                        FirstThingCard(task: firstThing)
+                            .transition(.opacity)
+                    }
 
-                if !anyTimeHabits.isEmpty {
-                    VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-                        SectionHeader(title: isToday ? Copy.habitsToday : Copy.habitsTitle, subtitle: Copy.timelineHabitsHint)
-                        FlowLayout(spacing: DesignTokens.Spacing.sm) {
-                            ForEach(anyTimeHabits) { habit in
-                                HabitPebble(habit: habit, day: day)
+                    if !anyTimeHabits.isEmpty {
+                        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+                            SectionHeader(title: isToday ? Copy.habitsToday : Copy.habitsTitle, subtitle: Copy.timelineHabitsHint)
+                            FlowLayout(spacing: DesignTokens.Spacing.sm) {
+                                ForEach(anyTimeHabits) { habit in
+                                    HabitPebble(habit: habit, day: day)
+                                }
                             }
                         }
                     }
-                }
 
-                if !calendarEvents.isEmpty {
-                    MacCalendarSection(events: calendarEvents, now: now, isToday: isToday)
-                }
-
-                // The river
-                VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-                    ForEach(earlier) { item in riverRow(item, day: day, now: now) }
-                    if isToday {
-                        NowLineView(now: now)
-                        if let line = freeLine {
-                            Text(line)
-                                .font(DesignTokens.Typography.caption)
-                                .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    // The river
+                    VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+                        ForEach(earlier) { item in riverRow(item, day: day, now: now) }
+                        if isToday {
+                            NowLineView(now: now)
+                                .id(Self.nowLineID)
+                            if let line = freeLine {
+                                Text(line)
+                                    .font(DesignTokens.Typography.caption)
+                                    .foregroundStyle(DesignTokens.Colors.textTertiary)
+                                    .padding(.leading, 74)
+                            }
+                        }
+                        // Only when the calendar has nothing with a time either.
+                        if items.isEmpty && isToday && eventSpans.isEmpty {
+                            Text(Copy.timelineNoTimed)
+                                .font(DesignTokens.Typography.callout)
+                                .foregroundStyle(DesignTokens.Colors.textSecondary)
                                 .padding(.leading, 74)
+                                .padding(.vertical, DesignTokens.Spacing.sm)
+                        }
+                        ForEach(later) { item in riverRow(item, day: day, now: now) }
+                    }
+
+                    if !shownEvents.isEmpty {
+                        MacCalendarSection(events: shownEvents, more: moreEvents, moreOpen: $moreEventsOpen, now: now, isToday: isToday)
+                    }
+
+                    if !isToday && nothing {
+                        CalmEmptyState(icon: "leaf", title: Copy.timelineDayEmpty)
+                    }
+
+                    if !anyTimeLists.open.isEmpty {
+                        pebbleSection(title: isToday ? Copy.timelineAnyTime : Copy.calendarAnyTime,
+                                      subtitle: slipped.isEmpty || cardShowing ? nil : Copy.timelineSlippedNote,
+                                      tasks: anyTimeLists.open)
+                    }
+                    if !anyTimeLists.earlierDays.isEmpty {
+                        // A plain title and no count; they are all still in List.
+                        DisclosureGroup(isExpanded: $earlierDaysOpen) {
+                            FlowLayout(spacing: DesignTokens.Spacing.sm) {
+                                ForEach(anyTimeLists.earlierDays) { task in
+                                    TaskPebble(task: task)
+                                }
+                            }
+                            .padding(.top, DesignTokens.Spacing.sm)
+                        } label: {
+                            SectionHeader(title: Copy.listEarlier)
                         }
                     }
-                    if items.isEmpty && isToday {
-                        Text(Copy.timelineNoTimed)
-                            .font(DesignTokens.Typography.callout)
-                            .foregroundStyle(DesignTokens.Colors.textSecondary)
-                            .padding(.leading, 74)
-                            .padding(.vertical, DesignTokens.Spacing.sm)
+                    if !upcoming.isEmpty {
+                        upcomingSection(upcoming)
                     }
-                    ForEach(later) { item in riverRow(item, day: day, now: now) }
+                    if !someday.isEmpty {
+                        pebbleSection(title: Copy.timelineSomeday, subtitle: nil, tasks: someday)
+                    }
+                    if !doneThatDay.isEmpty {
+                        doneSection(doneThatDay, title: isToday ? Copy.timelineDoneToday : Copy.timelineDoneThatDay)
+                    }
                 }
-
-                if !isToday && nothing {
-                    CalmEmptyState(icon: "leaf", title: Copy.timelineDayEmpty)
-                }
-
-                if !anyTime.isEmpty || !slipped.isEmpty {
-                    pebbleSection(title: isToday ? Copy.timelineAnyTime : Copy.calendarAnyTime,
-                                  subtitle: slipped.isEmpty ? nil : Copy.timelineSlippedNote,
-                                  tasks: slipped + anyTime)
-                }
-                if !upcoming.isEmpty {
-                    upcomingSection(upcoming)
-                }
-                if !someday.isEmpty {
-                    pebbleSection(title: Copy.timelineSomeday, subtitle: nil, tasks: someday)
-                }
-                if !doneThatDay.isEmpty {
-                    doneSection(doneThatDay, title: isToday ? Copy.timelineDoneToday : Copy.timelineDoneThatDay)
-                }
+                .padding(DesignTokens.Spacing.xl)
+                .frame(maxWidth: 760, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
-            .padding(DesignTokens.Spacing.xl)
-            .frame(maxWidth: 760, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            // Open on Now: straight there on open, a gentle scroll when he steps
+            // back to today (none with Reduce Motion).
+            .onAppear { scrollToNow(proxy, animated: false) }
+            .onChange(of: appState.viewingDay) { _, _ in scrollToNow(proxy, animated: true) }
+        }
+    }
+
+    /// Scrolls the Now line to the top, only on today and only while the
+    /// welcome back card is not showing (the card comes first then).
+    private func scrollToNow(_ proxy: ScrollViewProxy, animated: Bool) {
+        let viewingToday = appState.viewingDay.map { Calendar.current.isDateInToday($0) } ?? true
+        guard viewingToday, !appState.showingReturnCard else { return }
+        // After this layout pass, so the line is there to scroll to.
+        DispatchQueue.main.async {
+            if animated && !reduceMotion {
+                withAnimation(DesignTokens.Animation.gentle) { proxy.scrollTo(Self.nowLineID, anchor: .top) }
+            } else {
+                proxy.scrollTo(Self.nowLineID, anchor: .top)
+            }
         }
     }
 
@@ -353,6 +409,12 @@ struct TimelineTaskRow: View {
     }
     private var isPast: Bool { progress.map { $0.phase == .past } ?? true }
     private var isNow: Bool { progress?.phase == .current }
+    /// The folder the colour bar stands for: one in his folder list. Nil for
+    /// Inbox, or a folder no longer listed (the bar shows Inbox's colour then).
+    private var barFolder: String? {
+        guard let folder = task.inferredFolder, FolderSeed.named(folder) != nil else { return nil }
+        return folder
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: DesignTokens.Spacing.md) {
@@ -371,34 +433,43 @@ struct TimelineTaskRow: View {
             .frame(width: 58, alignment: .trailing)
 
             // Block height grows gently with duration: time you can see.
+            // Its colour is the folder's, named on hover and to VoiceOver.
             RoundedRectangle(cornerRadius: 2)
                 .fill(DesignTokens.Colors.folder(task.inferredFolder).opacity(isPast ? 0.35 : 0.9))
                 .frame(width: 4, height: task.durationWasStated ? max(36, min(140, CGFloat(task.duration / 60) * 1.4)) : 36)
+                .help(barFolder ?? "")
+                .accessibilityElement()
+                .accessibilityLabel(barFolder ?? "")
+                .accessibilityHidden(barFolder == nil)
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(task.title)
                     .font(DesignTokens.Typography.body)
                     .foregroundStyle(isPast ? DesignTokens.Colors.textSecondary : DesignTokens.Colors.textPrimary)
                     .accessibilityValue(isNow ? Copy.a11yHappeningNow : (isPast ? Copy.a11yEarlier : ""))
-                if let caption = task.methodsCaption {
+                // A stated length is already beside the time, so no guess here.
+                if let caption = task.captionLine(showingGuess: !task.durationWasStated) {
                     Text(caption)
                         .font(DesignTokens.Typography.caption)
                         .foregroundStyle(DesignTokens.Colors.textTertiary)
                         .lineLimit(2)
                 }
                 HStack(spacing: 6) {
-                    if let folder = task.inferredFolder {
+                    // The colour bar already shows a folder he has; the chip
+                    // stays only for one the bar can't show (no longer listed).
+                    if let folder = task.inferredFolder, barFolder == nil {
                         ChipView(text: folder, icon: DesignTokens.Colors.folderIcon(folder), color: DesignTokens.Colors.folder(folder))
                     }
                     ForEach(task.people) { person in
                         ChipView(text: person.name, icon: "person.fill", color: DesignTokens.Colors.friends)
                     }
                     if isNow, let end = task.endTime {
-                        // Digits stay, but quiet: the bar below carries it.
+                        // Digits stay, but quiet: the bar below carries it,
+                        // and speaks it, so VoiceOver hears it once.
                         Text(String(format: Copy.menuBarLeft, Format.minutes(end.timeIntervalSince(now))))
                             .font(DesignTokens.Typography.caption)
                             .foregroundStyle(DesignTokens.Colors.textSecondary)
-                            .accessibilityLabel(String(format: Copy.menuBarLeft, Format.spokenMinutes(end.timeIntervalSince(now))))
+                            .accessibilityHidden(true)
                     } else if !isPast, let start = task.scheduledTime {
                         Text(Format.relative(to: start, now: now))
                             .font(DesignTokens.Typography.caption)
@@ -443,11 +514,18 @@ struct TimelineTaskRow: View {
     }
 
     private func complete() {
+        Self.complete(task, context: modelContext, companion: companion)
+    }
+
+    /// One tick, wherever it is pressed (river row, welcome back card):
+    /// `complete()` learns the time taken and counts it in the tally once,
+    /// then reminders are cancelled and the pet reacts.
+    static func complete(_ task: TaskItem, context: ModelContext, companion: CompanionService) {
         withAnimation(DesignTokens.Animation.gentle) {
             task.complete()
         }
         NotificationService.shared.cancelReminders(for: task)
-        try? modelContext.save()
+        try? context.save()
         companion.reactToTaskCompletion(task)
     }
 }
@@ -509,6 +587,7 @@ struct NowLineView: View {
         .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(Copy.timelineNowLine) \(Format.time(now))")
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -662,10 +741,14 @@ extension View {
 
 // MARK: - Mac Calendar (read only)
 
-/// His calendar events for the day (Google Calendar too, when it is added to
-/// this Mac). Read only: no check, no edit, no delete. Past ones fade.
+/// His calendar events for the day (Mac Calendar, and Google events when he
+/// turned those on). Read only: no check, no edit, no delete. Sits below the
+/// river; on today ended events are left out (TodayLogic.listedEvents) and
+/// past the first three the rest fold under "and N more".
 struct MacCalendarSection: View {
     let events: [MacCalendarService.Event]
+    var more: [MacCalendarService.Event] = []
+    @Binding var moreOpen: Bool
     let now: Date
     let isToday: Bool
 
@@ -673,46 +756,61 @@ struct MacCalendarSection: View {
         VStack(alignment: .leading, spacing: 6) {
             SectionHeader(title: Copy.macCalendarSection)
             VStack(spacing: 2) {
-                ForEach(events) { event in
-                    let past = isToday && event.end <= now
-                    let current = isToday && event.start <= now && now < event.end
-                    HStack(spacing: 10) {
-                        Text(event.isAllDay ? Copy.macCalendarAllDay : Format.time(event.start))
-                            .font(DesignTokens.Typography.captionBold)
-                            .foregroundStyle(current ? DesignTokens.Colors.accent : DesignTokens.Colors.textSecondary)
-                            .frame(width: 58, alignment: .trailing)
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(event.color)
-                            .frame(width: 4, height: 22)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(event.title)
-                                .font(DesignTokens.Typography.callout)
-                                .lineLimit(1)
-                                .accessibilityValue(current ? Copy.a11yHappeningNow : (past ? Copy.a11yEarlier : ""))
-                            if !event.isAllDay {
-                                Text(String(format: Copy.macCalendarRange, Format.time(event.start), Format.time(event.end), event.calendarName))
-                                    .font(DesignTokens.Typography.caption)
-                                    .foregroundStyle(DesignTokens.Colors.textTertiary)
-                                    .lineLimit(1)
-                            } else {
-                                Text(event.calendarName)
-                                    .font(DesignTokens.Typography.caption)
-                                    .foregroundStyle(DesignTokens.Colors.textTertiary)
-                                    .lineLimit(1)
-                            }
+                ForEach(events) { event in row(event) }
+                if !more.isEmpty {
+                    DisclosureGroup(isExpanded: $moreOpen) {
+                        VStack(spacing: 2) {
+                            ForEach(more) { event in row(event) }
                         }
-                        Spacer()
+                    } label: {
+                        Text(String(format: Copy.macCalendarMore, more.count))
+                            .font(DesignTokens.Typography.caption)
+                            .foregroundStyle(DesignTokens.Colors.textTertiary)
                     }
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(current ? DesignTokens.Colors.accent.opacity(0.08) : Color.clear)
-                    )
-                    .opacity(past ? 0.6 : 1)
+                    .padding(.vertical, 3)
                 }
             }
             .glassCard(radius: DesignTokens.CornerRadius.md, padding: 6)
         }
+    }
+
+    private func row(_ event: MacCalendarService.Event) -> some View {
+        let past = isToday && event.end <= now
+        let current = isToday && event.start <= now && now < event.end
+        return HStack(spacing: 10) {
+            Text(event.isAllDay ? Copy.macCalendarAllDay : Format.time(event.start))
+                .font(DesignTokens.Typography.captionBold)
+                .foregroundStyle(current ? DesignTokens.Colors.accent : DesignTokens.Colors.textSecondary)
+                .frame(width: 58, alignment: .trailing)
+            RoundedRectangle(cornerRadius: 2)
+                .fill(event.color)
+                .frame(width: 4, height: 22)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(event.title)
+                    .font(DesignTokens.Typography.callout)
+                    .lineLimit(1)
+                    .accessibilityValue(current ? Copy.a11yHappeningNow : (past ? Copy.a11yEarlier : ""))
+                if !event.isAllDay {
+                    Text(String(format: Copy.macCalendarRange, Format.time(event.start), Format.time(event.end), event.calendarName))
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                        .lineLimit(1)
+                } else {
+                    Text(event.calendarName)
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(current ? DesignTokens.Colors.accent.opacity(0.08) : Color.clear)
+        )
+        .opacity(past ? 0.6 : 1)
     }
 }

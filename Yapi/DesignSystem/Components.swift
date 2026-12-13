@@ -106,6 +106,7 @@ struct SectionHeader: View {
                 .font(DesignTokens.Typography.captionBold)
                 .foregroundStyle(DesignTokens.Colors.textSecondary)
                 .textCase(.uppercase)
+                .accessibilityAddTraits(.isHeader)
             if let subtitle {
                 Text(subtitle)
                     .font(DesignTokens.Typography.caption)
