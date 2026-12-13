@@ -1226,5 +1226,70 @@ do {
     check(seLong.count == 100 && seLong.hasSuffix("..."), "se: long text is cut to the limit")
 }
 
+// MARK: Menu bar window lines (MenuBarLines)
+do {
+    let mblFocus = UUID(), mblFirst = UUID(), mblNow = UUID(), mblNext = UUID(), mblLoose = UUID()
+    let mblBase = Date(timeIntervalSince1970: 1_800_000_000)
+    let mblSoon = mblBase.addingTimeInterval(10 * 60)
+    let mblLater = mblBase.addingTimeInterval(40 * 60)
+
+    // Focus, first thing, Next and Get ready all at once: three lines, the sooner of the last two.
+    let mblAll = MenuBarLines.pick(.init(focusRunning: true, focusTaskID: mblFocus, nowID: mblNow,
+                                         firstThingID: mblFirst, firstThingHasTinyStep: true, anyTimeID: mblLoose,
+                                         nextID: mblNext, nextStart: mblLater, getReadyTarget: mblSoon))
+    check(mblAll == [.focus, .firstThing(tinyStep: false, isNow: false), .getReady], "mbl: focus, first thing, then get ready when it comes first")
+    let mblAllNextFirst = MenuBarLines.pick(.init(focusRunning: true, focusTaskID: mblFocus, firstThingID: mblFirst,
+                                                  firstThingHasTinyStep: true, nextID: mblNext, nextStart: mblSoon, getReadyTarget: mblLater))
+    check(mblAllNextFirst == [.focus, .firstThing(tinyStep: false, isNow: false), .next], "mbl: Next instead when it comes first")
+    let mblTie = MenuBarLines.pick(.init(nextID: mblNext, nextStart: mblSoon, getReadyTarget: mblSoon))
+    check(mblTie == [.next], "mbl: a tie keeps the task")
+    check(mblAll.count <= MenuBarLines.maxLines, "mbl: never more than three lines")
+    check(!mblAll.contains(.now), "mbl: a running session takes the Now line")
+
+    // Focus on the first thing task: that line is dropped, and it is never Next either.
+    let mblFocusFirst = MenuBarLines.pick(.init(focusRunning: true, focusTaskID: mblFirst, firstThingID: mblFirst,
+                                                firstThingHasTinyStep: true, nextID: mblFirst, nextStart: mblLater))
+    check(mblFocusFirst == [.focus], "mbl: focus on the first thing names it once")
+    let mblFocusFirstNext = MenuBarLines.pick(.init(focusRunning: true, focusTaskID: mblFirst, firstThingID: mblFirst,
+                                                    nextID: mblNext, nextStart: mblLater))
+    check(mblFocusFirstNext == [.focus, .next], "mbl: focus on the first thing, then Next")
+    let mblFocusNext = MenuBarLines.pick(.init(focusRunning: true, focusTaskID: mblNext, nextID: mblNext, nextStart: mblLater))
+    check(mblFocusNext == [.focus], "mbl: the focused task is not Next as well")
+
+    // Evening row showing: today's first thing steps aside.
+    let mblEvening = MenuBarLines.pick(.init(firstThingID: mblFirst, firstThingHasTinyStep: true,
+                                             nextID: mblNext, nextStart: mblLater, eveningRowShowing: true))
+    check(mblEvening == [.next], "mbl: evening row up, no first thing line")
+    let mblEveningNow = MenuBarLines.pick(.init(nowID: mblFirst, firstThingID: mblFirst, eveningRowShowing: true))
+    check(mblEveningNow == [.now], "mbl: evening row up, the first thing still shows as Now when it is timed now")
+    let mblEveningNext = MenuBarLines.pick(.init(firstThingID: mblFirst, nextID: mblFirst, nextStart: mblLater, eveningRowShowing: true))
+    check(mblEveningNext == [.next], "mbl: evening row up, a timed first thing can still be Next, once")
+
+    // No first thing: Any time takes line 1. With a first thing it does not show.
+    let mblLooseOnly = MenuBarLines.pick(.init(anyTimeID: mblLoose, nextID: mblNext, nextStart: mblLater))
+    check(mblLooseOnly == [.anyTime, .next], "mbl: no first thing, Any time shows")
+    let mblLooseWithFirst = MenuBarLines.pick(.init(firstThingID: mblFirst, firstThingHasTinyStep: true, anyTimeID: mblLoose))
+    check(mblLooseWithFirst == [.firstThing(tinyStep: true, isNow: false)], "mbl: a first thing keeps Any time out, with its tiny step on line 1")
+    let mblFirstNoStep = MenuBarLines.pick(.init(firstThingID: mblFirst))
+    check(mblFirstNoStep == [.firstThing(tinyStep: false, isNow: false)], "mbl: no tiny step when it has none")
+    let mblNowLoose = MenuBarLines.pick(.init(nowID: mblNow, anyTimeID: mblLoose))
+    check(mblNowLoose == [.now], "mbl: Any time only on line 1")
+
+    // Only Get ready.
+    check(MenuBarLines.pick(.init(getReadyTarget: mblSoon)) == [.getReady], "mbl: only get ready")
+    check(MenuBarLines.pick(.init(nextID: mblNext, nextStart: mblLater)) == [.next], "mbl: only Next")
+    check(MenuBarLines.pick(.init()).isEmpty, "mbl: nothing, no lines")
+
+    // Now and First thing the same task: one line, labelled First thing, with time left and its tiny step.
+    let mblSame = MenuBarLines.pick(.init(nowID: mblFirst, firstThingID: mblFirst, firstThingHasTinyStep: true,
+                                          nextID: mblNext, nextStart: mblLater))
+    check(mblSame == [.firstThing(tinyStep: true, isNow: true), .next], "mbl: Now and first thing the same task show once")
+    let mblNowAndFirst = MenuBarLines.pick(.init(nowID: mblNow, firstThingID: mblFirst, firstThingHasTinyStep: true,
+                                                 nextID: mblNext, nextStart: mblLater, getReadyTarget: mblSoon))
+    check(mblNowAndFirst == [.now, .firstThing(tinyStep: false, isNow: false), .getReady], "mbl: tiny step only on line 1")
+    let mblNextIsFirst = MenuBarLines.pick(.init(nowID: mblNow, firstThingID: mblFirst, nextID: mblFirst, nextStart: mblLater))
+    check(mblNextIsFirst == [.now, .firstThing(tinyStep: false, isNow: false)], "mbl: the first thing is not Next as well")
+}
+
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

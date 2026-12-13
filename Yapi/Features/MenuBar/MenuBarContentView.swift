@@ -118,25 +118,45 @@ struct MenuBarContentView: View {
         let current = ranking.currentTask(in: openTasks, now: now)
         let next = ranking.nextTask(in: openTasks, now: now)
         let focusing = appState.activeFocusSession
-        // Picked last evening; shown first, and never twice.
+        // Picked last evening. MenuBarLines decides where it shows, never twice.
         let first = FirstThingStore.activeTask(in: openTasks, enabled: firstThingOn, taskID: firstThingID, forDay: firstThingForDay, now: now)
-        let shownCurrent: TaskItem? = (current != nil && current?.id == first?.id) ? nil : current
-        let shownNext: TaskItem? = (next != nil && next?.id == first?.id) ? nil : next
-        let loose: TaskItem? = (focusing == nil && current == nil && next == nil) ? anyTimeTask(now: now, excluding: first?.id) : nil
-        let eveningSuggestions: [TaskItem] = FirstThingLogic.shouldShowEveningRow(
+        let firstStep: String? = first.flatMap { FirstThingStore.tinyStep(of: $0) }
+        let loose = anyTimeTask(now: now, excluding: first?.id)
+        // The evening row waits while a focus session runs.
+        let eveningSuggestions: [TaskItem] = focusing == nil && FirstThingLogic.shouldShowEveningRow(
             enabled: firstThingOn, eveningHour: firstThingHour, pickedForDay: firstThingForDay,
             dismissedEvening: firstThingDismissed, now: now, calendar: .current)
             ? ranking.firstThingSuggestions(in: openTasks, for: FirstThingLogic.pickDay(now: now, calendar: .current))
             : []
         let ready = getReadyAnchor(now: now)
-        let shownNextStart: Date? = (shownNext?.id != focusing?.task?.id) ? shownNext?.scheduledTime : nil
-        let readyFirst = ready.map { GetReadyLogic.goesBeforeNext($0, nextStart: shownNextStart) } ?? false
+        // At most three lines, a task named once (see MenuBarLines).
+        let lines = MenuBarLines.pick(MenuBarLines.Input(
+            focusRunning: focusing != nil,
+            focusTaskID: focusing?.task?.id,
+            nowID: current?.id,
+            firstThingID: first?.id,
+            firstThingHasTinyStep: firstStep != nil,
+            anyTimeID: loose?.id,
+            nextID: next?.id,
+            nextStart: next?.scheduledTime,
+            getReadyTarget: ready?.target,
+            eveningRowShowing: !eveningSuggestions.isEmpty))
 
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Text(Format.longDay(now))
-                    .font(DesignTokens.Typography.captionBold)
-                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                if appState.showingReturnCard {
+                    // After a gap the greeting takes the date's place. The
+                    // three things wait in Today, one click on the Today door.
+                    Label(Copy.returnTitle, systemImage: "sun.max")
+                        .font(DesignTokens.Typography.captionBold)
+                        .foregroundStyle(DesignTokens.Colors.accent)
+                        .lineLimit(1)
+                        .help(Copy.menuBarWelcomeBack)
+                } else {
+                    Text(Format.longDay(now))
+                        .font(DesignTokens.Typography.captionBold)
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                }
                 Spacer()
                 let todayCount = captures.prefix(200).filter { Calendar.current.isDate($0.createdAt, inSameDayAs: now) }.reduce(0) { $0 + $1.taskCount }
                 if todayCount > 0 {
@@ -152,7 +172,50 @@ struct MenuBarContentView: View {
                 }
             }
 
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(lines, id: \.self) { kind in
+                    switch kind {
+                    case .focus:
+                        if let focusing { focusLine(focusing) }
+                    case .now:
+                        if let current {
+                            anchorLine(label: Copy.menuBarNowLabel, task: current, now: now, isNow: true)
+                        }
+                    case .firstThing(let withStep, let isNow):
+                        if let first {
+                            anchorLine(label: Copy.firstThingLabel, task: first, now: now, isNow: isNow,
+                                       step: withStep ? firstStep : nil)
+                        }
+                    case .anyTime:
+                        if let loose {
+                            anchorLine(label: Copy.menuBarAnyTimeLabel, task: loose, now: now, isNow: false)
+                        }
+                    case .getReady:
+                        if let ready { getReadyLine(ready) }
+                    case .next:
+                        if let next {
+                            anchorLine(label: Copy.menuBarNextLabel, task: next, now: now, isNow: false)
+                        }
+                    }
+                }
+                if let justDone {
+                    Label(justDone, systemImage: "checkmark.circle.fill")
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.success)
+                        .transition(.opacity)
+                }
+                if lines.isEmpty && justDone == nil {
+                    Text(Copy.menuBarNoTasks)
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(8)
+            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
             if !eveningSuggestions.isEmpty {
+                // Below the card and folded to its title: one click shows the choices.
                 FirstThingEveningRow(suggestions: eveningSuggestions, onPick: { task in
                     pickFirstThing(task)
                 }, onNotNow: {
@@ -162,54 +225,6 @@ struct MenuBarContentView: View {
                 })
                 .transition(.opacity)
             }
-
-            if appState.showingReturnCard {
-                Label(Copy.menuBarWelcomeBack, systemImage: "sun.max")
-                    .font(DesignTokens.Typography.caption)
-                    .foregroundStyle(DesignTokens.Colors.accent)
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                if let first {
-                    anchorLine(label: Copy.firstThingLabel, task: first, now: now, isNow: current?.id == first.id)
-                    if let step = FirstThingStore.tinyStep(of: first) {
-                        Text(Copy.taskTinyStep + ": " + step)
-                            .font(DesignTokens.Typography.caption)
-                            .foregroundStyle(DesignTokens.Colors.textTertiary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .padding(.leading, 12)
-                    }
-                }
-                if let focusing {
-                    // A running focus session is what's happening now.
-                    focusLine(focusing)
-                } else if let shownCurrent {
-                    anchorLine(label: Copy.menuBarNowLabel, task: shownCurrent, now: now, isNow: true)
-                }
-                if let ready, readyFirst { getReadyLine(ready) }
-                if let shownNext, shownNext.id != focusing?.task?.id {
-                    anchorLine(label: Copy.menuBarNextLabel, task: shownNext, now: now, isNow: false)
-                }
-                if let ready, !readyFirst { getReadyLine(ready) }
-                if let loose {
-                    anchorLine(label: Copy.menuBarAnyTimeLabel, task: loose, now: now, isNow: false)
-                }
-                if let justDone {
-                    Label(justDone, systemImage: "checkmark.circle.fill")
-                        .font(DesignTokens.Typography.caption)
-                        .foregroundStyle(DesignTokens.Colors.success)
-                        .transition(.opacity)
-                }
-                if focusing == nil && first == nil && shownCurrent == nil && shownNext == nil && loose == nil && justDone == nil && ready == nil {
-                    Text(Copy.menuBarNoTasks)
-                        .font(DesignTokens.Typography.caption)
-                        .foregroundStyle(DesignTokens.Colors.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(8)
-            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
             habitLine(now: now)
 
@@ -280,42 +295,62 @@ struct MenuBarContentView: View {
         }
     }
 
-    /// One line: dot · Now/Next · title · time left / starts in.
-    private func anchorLine(label: String, task: TaskItem, now: Date, isNow: Bool) -> some View {
+    /// One line: dot · Now/Next · title · time left / starts in. A first
+    /// thing on line 1 carries its tiny step just below, in the same element.
+    private func anchorLine(label: String, task: TaskItem, now: Date, isNow: Bool, step: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(DesignTokens.Colors.folder(task.inferredFolder))
-                    .frame(width: 6, height: 6)
-                Text(label)
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
-                    .foregroundStyle(DesignTokens.Colors.textTertiary)
-                Text(task.title)
-                    .font(DesignTokens.Typography.callout)
-                    .foregroundStyle(DesignTokens.Colors.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 4)
-                if hoveredAnchor == task.id {
-                    anchorActions(task)
-                } else if let start = task.scheduledTime {
-                    Text(isNow ? String(format: Copy.menuBarLeft, Format.minutes((task.endTime ?? start).timeIntervalSince(now)))
-                               : Format.relative(to: start, now: now))
-                        .accessibilityLabel(isNow ? String(format: Copy.menuBarLeft, Format.spokenMinutes((task.endTime ?? start).timeIntervalSince(now)))
-                                                  : Format.relative(to: start, now: now))
-                        .font(DesignTokens.Typography.caption)
-                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(DesignTokens.Colors.folder(task.inferredFolder))
+                        .frame(width: 6, height: 6)
+                    Text(label)
+                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    Text(task.title)
+                        .font(DesignTokens.Typography.callout)
+                        .foregroundStyle(DesignTokens.Colors.textPrimary)
                         .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 4)
+                    if hoveredAnchor == task.id {
+                        anchorActions(task)
+                    } else if let start = task.scheduledTime {
+                        Text(isNow ? String(format: Copy.menuBarLeft, Format.minutes((task.endTime ?? start).timeIntervalSince(now)))
+                                   : Format.relative(to: start, now: now))
+                            .accessibilityLabel(isNow ? String(format: Copy.menuBarLeft, Format.spokenMinutes((task.endTime ?? start).timeIntervalSince(now)))
+                                                      : Format.relative(to: start, now: now))
+                            .font(DesignTokens.Typography.caption)
+                            .foregroundStyle(DesignTokens.Colors.textSecondary)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(height: 18)
+                .contentShape(Rectangle())
+                .onHover { inside in hoveredAnchor = inside ? task.id : (hoveredAnchor == task.id ? nil : hoveredAnchor) }
+                .help(task.rawInput.isEmpty ? task.title : String(format: Copy.taskYouSaid, task.rawInput))
+                if let step {
+                    Text(Copy.taskTinyStep + ": " + step)
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .padding(.leading, 12)
                 }
             }
-            .frame(height: 18)
-            .contentShape(Rectangle())
-            .onHover { inside in hoveredAnchor = inside ? task.id : (hoveredAnchor == task.id ? nil : hoveredAnchor) }
-            .help(task.rawInput.isEmpty ? task.title : String(format: Copy.taskYouSaid, task.rawInput))
             .accessibilityElement(children: .combine)
+            .accessibilityActions {
+                // Same as the hover timer button: only while nothing runs.
+                if appState.activeFocusSession == nil {
+                    Button(Copy.menuBarFocusTen) { focusTen(on: task) }
+                }
+            }
             .accessibilityAction(named: Copy.menuBarDone) { complete(task) }
             .accessibilityAction(named: Copy.menuBarSnooze15) { snooze(task) { $0.snooze(minutes: 15) } }
-            .accessibilityAction(named: Copy.menuBarSnoozeTomorrow) { snooze(task) { $0.moveToTomorrow() } }
+            .accessibilityAction(named: Copy.menuBarSnoozeTomorrow) {
+                FirstThingStore.clearIfActive(task)
+                snooze(task) { $0.moveToTomorrow() }
+            }
             if isNow, let start = task.scheduledTime, let end = task.endTime {
                 // Time made visible: how much of this block is left.
                 let total = max(end.timeIntervalSince(start), 1)
@@ -439,14 +474,17 @@ struct MenuBarContentView: View {
     // MARK: - Focus
 
     /// The running focus session on the Now line: what he said he'd do,
-    /// minutes left, and a thin bar that drains. Hover offers +5 and End.
-    /// Time up is a quiet line, never an alarm.
+    /// minutes left, and a thin bar that drains. Hover offers +5 and End;
+    /// VoiceOver offers both as actions. Time up is a quiet line, never an alarm.
     private func focusLine(_ session: FocusSession) -> some View {
         TimelineView(.periodic(from: .now, by: 5)) { context in
             let now = context.date
             let phase = FocusClock.phase(start: session.startTime, planned: session.plannedDuration, now: now)
             let left = FocusClock.fraction(start: session.startTime, planned: session.plannedDuration, now: now)
             let minutes = FocusClock.minutesLeft(start: session.startTime, planned: session.plannedDuration, now: now)
+            let intent = session.intent.isEmpty ? Copy.focusNoTask : session.intent
+            // Spoken with the same rounding as the "8m left" on screen.
+            let spokenLeft = phase == .running ? Format.spokenMinutes(TimeInterval(minutes * 60)) : Copy.menuBarFocusTimeUp
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Image(systemName: "timer")
@@ -455,7 +493,7 @@ struct MenuBarContentView: View {
                     Text(Copy.menuBarNowLabel)
                         .font(.system(size: 10, weight: .semibold, design: .rounded))
                         .foregroundStyle(DesignTokens.Colors.textTertiary)
-                    Text(session.intent.isEmpty ? Copy.focusNoTask : session.intent)
+                    Text(intent)
                         .font(DesignTokens.Typography.callout)
                         .foregroundStyle(DesignTokens.Colors.textPrimary)
                         .lineLimit(1)
@@ -474,11 +512,22 @@ struct MenuBarContentView: View {
                 .contentShape(Rectangle())
                 .onHover { hoveringFocus = $0 }
                 .help(phase == .running ? Copy.focusEndEarly : Copy.focusTimeUp)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel([Copy.menuBarNowLabel, intent,
+                                     phase == .running ? String(format: Copy.menuBarLeft, spokenLeft) : spokenLeft]
+                    .joined(separator: ", "))
+                .accessibilityAction(named: Copy.focusAddFive) {
+                    FocusSessions.addTime(context: modelContext, appState: appState)
+                }
+                .accessibilityAction(named: Copy.focusEnd) { endFocus() }
                 ProgressView(value: left)
                     .progressViewStyle(.linear)
                     .controlSize(.mini)
                     .tint(DesignTokens.Colors.accent)
                     .animation(DesignTokens.Animation.gentle, value: left)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Copy.a11yTimeLeft)
+                    .accessibilityValue(spokenLeft)
             }
         }
     }

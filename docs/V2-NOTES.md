@@ -1261,3 +1261,57 @@ account is easiest):
 - "Quit" (or Esc): Yapi quits. The test file and folder are unchanged.
 - `open yapi://capture` while the message shows: nothing opens.
 - Put the backup folder back, launch: all tasks are there.
+
+## 13 Dec 2026: the menu bar window keeps to three task lines (branch yapi-v2-compact-menu). NOT Mac-compiled yet
+
+Before, the card could stack the first thing, its tiny step, the focus line,
+a get ready line, Next and an any time task, with the evening row (title plus
+three tasks) and a separate Welcome back line above it. Worst realistic case:
+about 17 rows (More and Undo closed) and up to 7 task or event names.
+
+Now:
+- `MenuBarLines.pick` (Foundation only, `Yapi/Core/Ranking/MenuBarLines.swift`)
+  takes ids and flags and returns at most three line kinds:
+  1. the first that applies: running focus session, timed Now, first thing
+     (with its tiny step), any time task;
+  2. the first thing, when it is not already line 1 (no tiny step);
+  3. the sooner of Get ready and Next (`GetReadyLogic.goesBeforeNext`, a tie
+     keeps the task), only one of them.
+  A task is named once: focus on the first thing drops the first thing line,
+  the focused task or the first thing is never Next as well, and Now and the
+  first thing as one task is a single First thing line with time left.
+  Any time shows only on line 1, so never beside a first thing line.
+  Everything left out is still in Today; nothing is changed or hidden for good.
+- `GetReadyLogic.goesBeforeNext(target:nextStart:)`: the same rule from a
+  target date; the anchor version calls it.
+- Evening row for tomorrow's first thing: below the card, folded to its title
+  line (one click on the title shows the three choices, "Not now" stays on
+  the title line). Hidden while a focus session runs. While it shows, today's
+  first thing line steps aside (`eveningRowShowing`), so a task is named once.
+  Then an any time task may take line 1. What the feature stores and when the
+  row shows (`FirstThingLogic`) is unchanged.
+- Welcome back: no separate line. While `showingReturnCard` is on, the header
+  shows "Welcome back" (`Copy.returnTitle`, sun icon, accent) in the date's
+  place, with `Copy.menuBarWelcomeBack` as its tooltip. The three things wait
+  on the return card in Today, one click on the Today door. Chosen over a
+  button because it removes a row, adds no copy and no new way into the main
+  window.
+- VoiceOver: anchor lines get a "10 min on this" action (only while no
+  session runs, like the hover button); the tiny step is inside the first
+  thing's element; "Later until tomorrow" now also forgets today's pick, as
+  the hover menu already did. The focus line is one element read as "Now,
+  intent, 8 minutes left" (`Format.spokenMinutes`, same rounding as the
+  visible "8m left"), with "+5 min" and "End session" actions; its bar is
+  labelled "Time left" with the spoken minutes as its value, like the anchor
+  bar.
+- Not done: making the hover-only buttons reachable with Tab. They only exist
+  while the pointer is over a line, so that needs a focus state per line and
+  is a larger change. The VoiceOver actions cover the same steps.
+
+Worst case after: 11 rows with More and Undo closed (header, three card
+lines, a "Nice one" flash, evening title, habit, Speak, Type, doors, footer),
+13 with both open; at most three task or event names in the card.
+
+LogicChecks: `mbl`.
+
+Check on a Mac: see the PR "Check on a Mac" list.
