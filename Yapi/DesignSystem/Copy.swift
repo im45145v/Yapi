@@ -439,6 +439,8 @@ extension Copy {
     static let calendarAnyTime = "Any time"
     static let calendarDayTasks = "%d tasks"
     static let calendarDayOneTask = "1 task"
+    static let calendarDayEvents = "%d calendar events"
+    static let calendarDayOneEvent = "1 calendar event"
 
     // MARK: - Timeline, other days
     static let timelineBackToToday = "Back to today"
@@ -514,7 +516,7 @@ extension Copy {
 
     // MARK: - Mac Calendar (optional, read only)
     static let settingsMacCalendar = "Mac Calendar"
-    static let settingsMacCalendarToggle = "Show my Mac Calendar events in Today (read only)"
+    static let settingsMacCalendarToggle = "Show my Mac Calendar events in Today and Calendar (read only)"
     static let settingsMacCalendarNote = "Off by default. Read on this Mac through Apple's Calendar access. Yapi never changes, sends or uploads your events."
     static let settingsMacCalendarDenied = "Calendar access is off for Yapi. You can allow it in System Settings, Privacy & Security, Calendars."
     static let settingsMacCalendarReady = "Reading your calendars on this Mac."
