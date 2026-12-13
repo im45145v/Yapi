@@ -1,0 +1,94 @@
+# Checks for the yapi-v2 line: the pure logic on Linux, and a full Xcode
+# build of the app on a macOS runner. Nothing is signed, uploaded or
+# released; the build only proves the code compiles.
+name: Checks
+
+on:
+  pull_request:
+    branches: [yapi-v2]
+  push:
+    branches: [yapi-v2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  logic:
+    name: LogicChecks (Linux)
+    runs-on: ubuntu-24.04
+    container: swift:6.1-noble
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run LogicChecks
+        run: |
+          set -o pipefail
+          bash LogicChecks/run.sh 2>&1 | tee logic.log
+          grep -q "ALL PASSED" logic.log
+      - name: Point at failures
+        if: failure()
+        run: |
+          # Compiler errors and failed checks as annotations on the PR.
+          grep -E "error:" logic.log | sort -u | head -40 | while IFS= read -r line; do
+            file="${line%%:*}"; rest="${line#*:}"; ln="${rest%%:*}"; msg="${line#*error: }"
+            echo "::error file=${file#$GITHUB_WORKSPACE/},line=${ln}::${msg}"
+          done
+          grep -E "^FAIL:" logic.log | head -40 | while IFS= read -r line; do
+            echo "::error title=LogicChecks::${line}"
+          done
+
+  copy:
+    name: Copy rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check UI strings against the tone rules
+        run: python3 scripts/copy_lint.py
+
+  build:
+    name: Xcode build (macOS)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick the newest Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          XC=$(ls -d /Applications/Xcode_*.app | grep -iv beta | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$XC/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$XC/Contents/Developer" xcodebuild -version
+      - name: Run LogicChecks on macOS
+        run: |
+          set -o pipefail
+          bash LogicChecks/run.sh 2>&1 | tee logic-mac.log | grep -E "error:|FAIL|PASSED" || true
+          grep -q "ALL PASSED" logic-mac.log
+      - name: Build Yapi (Debug, unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project Yapi.xcodeproj -target Yapi -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log
+      - name: Point at compile errors
+        if: failure()
+        run: |
+          touch build.log logic-mac.log
+          grep -E "^FAIL:" logic-mac.log | head -40 | while IFS= read -r line; do
+            echo "::error title=LogicChecks (macOS)::${line}"
+          done
+          grep -E "^/.*:[0-9]+:[0-9]+: error: " build.log | sort -u | head -50 | while IFS= read -r line; do
+            file="${line%%:*}"; rest="${line#*:}"; ln="${rest%%:*}"; msg="${line#*error: }"
+            echo "::error file=${file#$GITHUB_WORKSPACE/},line=${ln}::${msg}"
+          done
+          grep -E "error:" build.log | grep -vE "^/" | sort -u | head -10 | while IFS= read -r line; do
+            echo "::error title=xcodebuild::${line}"
+          done

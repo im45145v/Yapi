@@ -1,197 +1,255 @@
 import Foundation
 import AppKit
+import CoreGraphics
 import SwiftData
 
-// Local-only usage tracker (OPT-IN)
-// Tracks frontmost app only - no Accessibility permission needed
-// NO scores, NO shame, NO "wasted time" labels
-// Curious observations only: "Afternoons tend to be your deep-work window"
+/// Local-only, opt-in usage tracker.
+///
+/// What it stores: frontmost app name, bundle id, start time, length.
+/// What it never stores: window titles, URLs, documents, keystrokes, screenshots.
+/// No Accessibility or Screen Recording permission is needed. Nothing leaves this Mac.
+final class UsageTracker: ObservableObject {
+    static let shared = UsageTracker()
 
-class UsageTracker: ObservableObject {
+    private enum Keys {
+        static let enabled = "yapi.usageTracking.enabled"
+        static let excluded = "yapi.usageTracking.excludedBundleIDs"
+        static let pausedUntil = "yapi.usageTracking.pausedUntil"
+    }
+
+    /// Off until the person turns it on.
     @Published var isEnabled: Bool {
         didSet {
-            UserDefaults.standard.set(isEnabled, forKey: "yapi.usageTracking.enabled")
-            if isEnabled {
-                startTracking()
-            } else {
-                stopTracking()
-            }
+            guard oldValue != isEnabled else { return }
+            UserDefaults.standard.set(isEnabled, forKey: Keys.enabled)
+            if isEnabled { startTracking() } else { stopTracking() }
         }
     }
-    
+    @Published private(set) var excludedBundleIDs: Set<String>
+    @Published private(set) var pausedUntil: Date?
+    /// Bumps whenever new data is saved, so views can refresh.
+    @Published private(set) var revision = 0
+
+    /// Samples older than this are pruned automatically.
+    let retentionDays = 30
+    /// Long stretches are saved in slices so hour-of-day buckets stay accurate.
+    private let sliceLength: TimeInterval = 5 * 60
+    /// No keyboard/mouse input for this long = away, not "using" the app.
+    private let idleThreshold: TimeInterval = 5 * 60
+
     private var currentApp: (name: String, bundleID: String)?
-    private var appStartTime: Date?
+    private var segmentStart: Date?
     private var container: ModelContainer?
-    
-    private let enabledKey = "yapi.usageTracking.enabled"
-    
-    init() {
-        self.isEnabled = UserDefaults.standard.bool(forKey: enabledKey)
+    private var observers: [NSObjectProtocol] = []
+    private var tick: Timer?
+
+    private init() {
+        let defaults = UserDefaults.standard
+        self.isEnabled = defaults.bool(forKey: Keys.enabled)
+        var excluded = Set(defaults.stringArray(forKey: Keys.excluded) ?? [])
+        if let own = Bundle.main.bundleIdentifier { excluded.insert(own) }
+        excluded.insert("com.apple.loginwindow")
+        excluded.insert("com.apple.ScreenSaver.Engine")
+        self.excludedBundleIDs = excluded
+        if let paused = defaults.object(forKey: Keys.pausedUntil) as? Date, paused > Date() {
+            self.pausedUntil = paused
+        }
     }
-    
+
     func configure(container: ModelContainer) {
         self.container = container
-        
-        if isEnabled {
-            startTracking()
-        }
+        prune()
+        if isEnabled { startTracking() }
     }
-    
-    private func startTracking() {
-        // Listen for app activation changes
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self,
-            selector: #selector(appDidActivate(_:)),
-            name: NSWorkspace.didActivateApplicationNotification,
-            object: nil
-        )
-        
-        // Record initial app
-        recordCurrentApp()
+
+    // MARK: - Controls
+
+    var isPaused: Bool {
+        if let pausedUntil, pausedUntil > Date() { return true }
+        return false
     }
-    
-    private func stopTracking() {
-        NSWorkspace.shared.notificationCenter.removeObserver(self)
-        
-        // Save any pending session
-        if let currentApp = currentApp, let startTime = appStartTime {
-            saveSample(appName: currentApp.name, bundleID: currentApp.bundleID, startTime: startTime)
-        }
-        
+
+    func pause(for interval: TimeInterval = 3600) {
+        flushSegment(endingAt: Date())
+        let until = Date().addingTimeInterval(interval)
+        pausedUntil = until
+        UserDefaults.standard.set(until, forKey: Keys.pausedUntil)
         currentApp = nil
-        appStartTime = nil
     }
-    
-    @objc private func appDidActivate(_ notification: Notification) {
-        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
+
+    func resume() {
+        pausedUntil = nil
+        UserDefaults.standard.removeObject(forKey: Keys.pausedUntil)
+        recordFrontmostApp()
+    }
+
+    func exclude(bundleID: String) {
+        excludedBundleIDs.insert(bundleID)
+        persistExclusions()
+        if currentApp?.bundleID == bundleID {
+            currentApp = nil
+            segmentStart = nil
+        }
+        deleteSamples(bundleID: bundleID)
+    }
+
+    func include(bundleID: String) {
+        excludedBundleIDs.remove(bundleID)
+        persistExclusions()
+    }
+
+    /// Removes every usage sample. Keeps the on/off choice.
+    func deleteAllData() {
+        currentApp = nil
+        segmentStart = nil
+        guard let container else { return }
+        let context = ModelContext(container)
+        try? context.delete(model: UsageSample.self)
+        try? context.save()
+        bump()
+        if isEnabled { recordFrontmostApp() }
+    }
+
+    /// Saves the in-progress stretch (app quitting).
+    func flush() {
+        flushSegment(endingAt: Date())
+    }
+
+    // MARK: - Tracking
+
+    private func startTracking() {
+        guard observers.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        observers.append(center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            self?.switchTo(app)
+        })
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.flushSegment(endingAt: Date())
+                self?.segmentStart = nil
+            })
+        }
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.recordFrontmostApp()
+            })
+        }
+        let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.onTick() }
+        RunLoop.main.add(timer, forMode: .common)
+        tick = timer
+        recordFrontmostApp()
+    }
+
+    private func stopTracking() {
+        flushSegment(endingAt: Date())
+        let center = NSWorkspace.shared.notificationCenter
+        observers.forEach { center.removeObserver($0) }
+        observers.removeAll()
+        tick?.invalidate()
+        tick = nil
+        currentApp = nil
+        segmentStart = nil
+    }
+
+    private func onTick() {
+        if let pausedUntil, pausedUntil <= Date() {
+            resume()
+        }
+        guard !isPaused else { return }
+
+        let idle = Self.secondsSinceLastInput()
+        if idle >= idleThreshold {
+            // Close the stretch at the moment input stopped.
+            if segmentStart != nil {
+                flushSegment(endingAt: Date().addingTimeInterval(-idle))
+                segmentStart = nil
+            }
             return
         }
-        
-        // Save previous app session
-        if let currentApp = currentApp, let startTime = appStartTime {
-            saveSample(appName: currentApp.name, bundleID: currentApp.bundleID, startTime: startTime)
+        if segmentStart == nil {
+            recordFrontmostApp()
+            return
         }
-        
-        // Start tracking new app
-        currentApp = (name: app.localizedName ?? "Unknown", bundleID: app.bundleIdentifier ?? "unknown")
-        appStartTime = Date()
+        if let start = segmentStart, Date().timeIntervalSince(start) >= sliceLength {
+            let now = Date()
+            flushSegment(endingAt: now)
+            segmentStart = now
+        }
     }
-    
-    private func recordCurrentApp() {
-        guard let app = NSWorkspace.shared.frontmostApplication else { return }
-        
-        currentApp = (name: app.localizedName ?? "Unknown", bundleID: app.bundleIdentifier ?? "unknown")
-        appStartTime = Date()
+
+    private func switchTo(_ app: NSRunningApplication) {
+        let now = Date()
+        flushSegment(endingAt: now)
+        guard !isPaused else { return }
+        let bundleID = app.bundleIdentifier ?? "unknown"
+        guard !excludedBundleIDs.contains(bundleID) else {
+            currentApp = nil
+            segmentStart = nil
+            return
+        }
+        currentApp = (app.localizedName ?? bundleID, bundleID)
+        segmentStart = now
     }
-    
-    private func saveSample(appName: String, bundleID: String, startTime: Date) {
-        guard let container = container else { return }
-        
-        let duration = Date().timeIntervalSince(startTime)
-        
-        // Only save sessions longer than 5 seconds (filter out quick switches)
-        guard duration >= 5 else { return }
-        
+
+    private func recordFrontmostApp() {
+        guard isEnabled, !isPaused, let app = NSWorkspace.shared.frontmostApplication else { return }
+        let bundleID = app.bundleIdentifier ?? "unknown"
+        guard !excludedBundleIDs.contains(bundleID) else { return }
+        currentApp = (app.localizedName ?? bundleID, bundleID)
+        segmentStart = Date()
+    }
+
+    private func flushSegment(endingAt end: Date) {
+        guard let app = currentApp, let start = segmentStart, let container else { return }
+        let duration = end.timeIntervalSince(start)
+        segmentStart = end
+        guard duration >= 5 else { return } // ignore quick flicks between apps
         let context = ModelContext(container)
-        let sample = UsageSample(appName: appName, bundleIdentifier: bundleID, durationSeconds: duration)
-        context.insert(sample)
-        
+        context.insert(UsageSample(appName: app.name, bundleIdentifier: app.bundleID, startedAt: start, durationSeconds: duration))
+        try? context.save()
+        bump()
+    }
+
+    private func prune() {
+        guard let container else { return }
+        let cutoff = Calendar.current.date(byAdding: .day, value: -retentionDays, to: Date()) ?? Date()
+        let context = ModelContext(container)
+        try? context.delete(model: UsageSample.self, where: #Predicate { $0.timestamp < cutoff })
         try? context.save()
     }
-    
-    // MARK: - Insights (non-judgmental observations)
-    
-    func getInsights(from context: ModelContext, days: Int = 7) throws -> [UsageInsight] {
-        let startDate = Calendar.current.date(byAdding: .day, value: -days, to: Date()) ?? Date()
-        
-        let descriptor = FetchDescriptor<UsageSample>(
-            predicate: #Predicate { $0.timestamp >= startDate }
-        )
-        
-        let samples = try context.fetch(descriptor)
-        
-        var insights: [UsageInsight] = []
-        
-        // Group by hour of day
-        let hourPattern = analyzeByHourOfDay(samples: samples)
-        if let deepWorkHour = hourPattern.maxElement(by: { $0.value < $1.value })?.key {
-            let period = hourPeriodName(hour: deepWorkHour)
-            insights.append(UsageInsight(
-                type: .pattern,
-                title: "Deep work window",
-                observation: "\(period) tends to be your focused time"
-            ))
-        }
-        
-        // Top apps (neutral framing)
-        let topApps = topAppsByTime(samples: samples, limit: 3)
-        for (index, app) in topApps.enumerated() {
-            insights.append(UsageInsight(
-                type: .topApp,
-                title: app.name,
-                observation: "\(formatDuration(app.duration)) this week"
-            ))
-        }
-        
-        return insights
-    }
-    
-    private func analyzeByHourOfDay(samples: [UsageSample]) -> [Int: TimeInterval] {
-        var hourTotals: [Int: TimeInterval] = [:]
-        
-        for sample in samples {
-            let hour = Calendar.current.component(.hour, from: sample.timestamp)
-            hourTotals[hour, default: 0] += sample.durationSeconds
-        }
-        
-        return hourTotals
-    }
-    
-    private func topAppsByTime(samples: [UsageSample], limit: Int) -> [(name: String, duration: TimeInterval)] {
-        var appTotals: [String: TimeInterval] = [:]
-        
-        for sample in samples {
-            appTotals[sample.appName, default: 0] += sample.durationSeconds
-        }
-        
-        return appTotals
-            .sorted { $0.value > $1.value }
-            .prefix(limit)
-            .map { (name: $0.key, duration: $0.value) }
-    }
-    
-    private func hourPeriodName(hour: Int) -> String {
-        switch hour {
-        case 0..<6: return "Early morning"
-        case 6..<12: return "Morning"
-        case 12..<17: return "Afternoon"
-        case 17..<21: return "Evening"
-        default: return "Night"
-        }
-    }
-    
-    private func formatDuration(_ seconds: TimeInterval) -> String {
-        let hours = Int(seconds / 3600)
-        let minutes = Int((seconds.truncatingRemainder(dividingBy: 3600)) / 60)
-        
-        if hours > 0 {
-            return "\(hours)h \(minutes)m"
-        } else {
-            return "\(minutes)m"
-        }
-    }
-}
 
-// Non-judgmental insight model
-struct UsageInsight: Identifiable {
-    let id = UUID()
-    let type: InsightType
-    let title: String
-    let observation: String
-    
-    enum InsightType {
-        case pattern
-        case topApp
-        case recovery // "Came back to task 4 times"
+    private func deleteSamples(bundleID: String) {
+        guard let container else { return }
+        let context = ModelContext(container)
+        try? context.delete(model: UsageSample.self, where: #Predicate { $0.bundleIdentifier == bundleID })
+        try? context.save()
+        bump()
+    }
+
+    private func persistExclusions() {
+        UserDefaults.standard.set(Array(excludedBundleIDs).sorted(), forKey: Keys.excluded)
+    }
+
+    private func bump() {
+        DispatchQueue.main.async { self.revision += 1 }
+    }
+
+    /// Seconds since any keyboard/mouse input. Works in the sandbox, no permission needed.
+    static func secondsSinceLastInput() -> TimeInterval {
+        guard let anyInput = CGEventType(rawValue: ~0) else { return 0 }
+        return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
+    }
+
+    // MARK: - Reading
+
+    func segments(in context: ModelContext, days: Int) -> [UsageSegment] {
+        let start = Calendar.current.date(byAdding: .day, value: -days, to: Calendar.current.startOfDay(for: Date())) ?? Date()
+        let descriptor = FetchDescriptor<UsageSample>(
+            predicate: #Predicate { $0.timestamp >= start },
+            sortBy: [SortDescriptor(\UsageSample.timestamp)]
+        )
+        let samples = (try? context.fetch(descriptor)) ?? []
+        return samples.map { UsageSegment(start: $0.timestamp, duration: $0.durationSeconds, appName: $0.appName, bundleID: $0.bundleIdentifier) }
     }
 }

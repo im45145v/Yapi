@@ -3,62 +3,53 @@ import SwiftData
 
 @main
 struct YapiApp: App {
-    @StateObject private var appState = AppState()
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
-    
-    var sharedModelContainer: ModelContainer = {
-        let schema = Schema([
-            Task.self,
-            Folder.self,
-            Person.self,
-            JournalEntry.self,
-            FocusSession.self,
-            UsageSample.self
-        ])
-        let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
-        
-        do {
-            return try ModelContainer(for: schema, configurations: [modelConfiguration])
-        } catch {
-            fatalError("Could not create ModelContainer: \(error)")
-        }
-    }()
-    
+    @StateObject private var appState = AppState.shared
+    @StateObject private var companion = CompanionService.shared
+
     var body: some Scene {
-        // Menu Bar Extra - always visible in menu bar
-        MenuBarExtra {
-            MenuBarContentView()
-                .environmentObject(appState)
-                .modelContainer(sharedModelContainer)
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "checkmark.circle.fill")
-                    .symbolRenderingMode(.hierarchical)
-                Text(appState.currentTaskTitle)
-                    .font(.system(.caption, design: .rounded))
-                    .lineLimit(1)
+        // Always in the menu bar: the point-of-performance cue. Left out
+        // only when the saved tasks could not be opened: then the app shows
+        // StoreProblemAlert (AppDelegate) and quits, and no view reads the store.
+        MenuBarExtra(isInserted: .constant(ModelStore.container != nil)) {
+            StoreGate {
+                MenuBarContentView()
+                    .environmentObject(appState)
+                    .environmentObject(companion)
             }
+        } label: {
+            StoreGate { MenuBarLabel() }
         }
         .menuBarExtraStyle(.window)
-        
-        // Settings Window
-        Settings {
-            SettingsView()
-                .environmentObject(appState)
-                .modelContainer(sharedModelContainer)
+
+        // The calm main window: Today timeline, Focus, Journal, Patterns.
+        Window(Copy.appName, id: "main") {
+            StoreGate {
+                MainView()
+                    .environmentObject(appState)
+                    .environmentObject(companion)
+            }
+            .frame(minWidth: 720, minHeight: 560)
         }
-        
-        // Main Timeline Window (can be shown/hidden)
-        Window("Yapi - Your Calm Task Timeline", id: "main") {
-            TimelineView()
-                .environmentObject(appState)
-                .modelContainer(sharedModelContainer)
-                .frame(minWidth: 480, minHeight: 600)
-        }
-        .defaultSize(width: 600, height: 800)
-        .windowResizability(.contentSize)
+        .defaultSize(width: 900, height: 720)
+        // yapi:// links are handled by AppDelegate. Without this, SwiftUI
+        // opens the main Window for every incoming URL.
+        .handlesExternalEvents(matching: Set(["yapi-main-window-never"]))
+        .windowStyle(.hiddenTitleBar)
         .commands {
-            CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .newItem) {
+                // No keyboardShortcut here: Cmd+Shift+Space is already the global
+                // Carbon hotkey, and registering it twice would double-toggle.
+                Button(Copy.menuBarQuickCapture) { AppDelegate.shared?.showCapturePanel() }
+            }
+        }
+
+        Settings {
+            StoreGate {
+                SettingsView()
+                    .environmentObject(appState)
+                    .environmentObject(companion)
+            }
         }
     }
 }

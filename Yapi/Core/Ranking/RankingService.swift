@@ -1,110 +1,82 @@
 import Foundation
 import SwiftData
 
-// Service for ranking tasks on return-after-absence
-// Prioritizes: real deadlines → people waiting → recently touched
-// NO overdue counts, NO red indicators, NO guilt
+/// Ranking for return-after-absence and the menu bar.
+/// Order of care: real deadlines, then people waiting, then recently touched
+/// (the scoring itself lives in ReturnLogic so it can be checked without SwiftData).
+/// NO overdue counts, NO red, NO guilt.
+final class RankingService {
 
-class RankingService {
-    
-    // Return top 3 tasks after a gap (2+ days)
-    func getTopTasksForReturn(from context: ModelContext, maxTasks: Int = 3) throws -> [Task] {
-        let descriptor = FetchDescriptor<Task>(
-            predicate: #Predicate { !$0.completed && !$0.isResting },
-            sortBy: [SortDescriptor(\Task.lastTouchedAt, order: .reverse)]
-        )
-        
-        let allTasks = try context.fetch(descriptor)
-        
-        // Score each task
-        let scored = allTasks.map { task in
-            (task: task, score: scoreTaskForReturn(task))
-        }
-        
-        // Sort by score (highest first) and take top N
-        let topTasks = scored
-            .sorted { $0.score > $1.score }
-            .prefix(maxTasks)
-            .map { $0.task }
-        
-        return Array(topTasks)
+    /// The same ranking over tasks already in hand (Today's open tasks), so
+    /// the welcome back card follows a tick anywhere in Today. Completed and
+    /// resting tasks are left out.
+    func topTasksForReturn(in tasks: [TaskItem], maxTasks: Int = ReturnLogic.maxReturnTasks, now: Date = Date()) -> [TaskItem] {
+        let open = tasks.filter { !$0.completed && !$0.isResting }
+        var byID: [UUID: TaskItem] = [:]
+        for task in open where byID[task.id] == nil { byID[task.id] = task }
+        let best = ReturnLogic.top(open.map { candidate(for: $0, now: now) }, max: maxTasks)
+        return best.compactMap { byID[$0.id] }
     }
-    
-    // Scoring logic for return flow
-    private func scoreTaskForReturn(_ task: Task) -> Double {
-        var score = 0.0
-        
-        // Real deadlines (most important)
-        if let scheduledDate = task.scheduledDate {
-            let daysUntil = Calendar.current.dateComponents([.day], from: Date(), to: scheduledDate).day ?? 0
-            
-            if daysUntil <= 0 {
-                score += 100.0 // Today or past (but not shown as "overdue")
-            } else if daysUntil == 1 {
-                score += 80.0 // Tomorrow
-            } else if daysUntil <= 3 {
-                score += 60.0 // Within 3 days
-            } else if daysUntil <= 7 {
-                score += 40.0 // This week
-            }
-        }
-        
-        // People waiting (someone mentioned in task)
-        if !task.people.isEmpty {
-            score += 50.0
-        }
-        
-        // Recently touched (recency bonus)
-        let daysSinceTouched = Calendar.current.dateComponents([.day], from: task.lastTouchedAt, to: Date()).day ?? 0
-        let recencyScore = max(0, 30.0 - Double(daysSinceTouched))
-        score += recencyScore
-        
-        // Multiple returns show engagement
-        if task.returnCount > 0 {
-            score += min(Double(task.returnCount) * 5.0, 20.0)
-        }
-        
-        return score
-    }
-    
-    // Auto-rest old undated tasks (called periodically)
-    func autoRestStaleTasks(from context: ModelContext, threshold: TimeInterval = 14 * 24 * 60 * 60) throws {
-        // Tasks with no scheduled date that haven't been touched in 2+ weeks → resting
-        let descriptor = FetchDescriptor<Task>(
-            predicate: #Predicate { !$0.completed && !$0.isResting && $0.scheduledDate == nil }
+
+    /// The plain values the ranking reads from a task (see ReturnLogic).
+    func candidate(for task: TaskItem, now: Date = Date(), calendar: Calendar = .current) -> ReturnCandidate {
+        ReturnCandidate(
+            id: task.id,
+            day: task.day,
+            hasPeople: !task.people.isEmpty,
+            lastTouchedAt: task.lastTouchedAt,
+            returnCount: task.returnCount,
+            createdAt: task.createdAt,
+            now: now,
+            calendar: calendar
         )
-        
-        let tasks = try context.fetch(descriptor)
-        let now = Date()
-        
-        for task in tasks {
-            let timeSinceTouched = now.timeIntervalSince(task.lastTouchedAt)
-            if timeSinceTouched > threshold {
-                task.isResting = true
-            }
-        }
-        
-        try context.save()
     }
-    
-    // Get the "next up" task for menu bar display
-    func getNextTask(from context: ModelContext) throws -> Task? {
-        let now = Date()
-        
-        // Get upcoming scheduled tasks
-        let descriptor = FetchDescriptor<Task>(
-            predicate: #Predicate { !$0.completed && !$0.isResting && $0.scheduledTime != nil },
-            sortBy: [SortDescriptor(\Task.scheduledTime)]
-        )
-        
-        let tasks = try context.fetch(descriptor)
-        
-        // Find next upcoming task (after now)
-        return tasks.first { task in
-            if let scheduledTime = task.scheduledTime {
-                return scheduledTime > now
-            }
-            return false
+
+    /// Up to three tasks to offer as tomorrow's first thing, best first.
+    /// Ranked as of the start of `day` (the day the pick is for), so a task
+    /// on that day counts as due then. Completed and resting tasks are left out.
+    func firstThingSuggestions(in tasks: [TaskItem], for day: Date, calendar: Calendar = .current) -> [TaskItem] {
+        let start = calendar.startOfDay(for: day)
+        var byID: [UUID: TaskItem] = [:]
+        for task in tasks where byID[task.id] == nil { byID[task.id] = task }
+        let choices: [FirstThingChoice] = byID.values.map { (task: TaskItem) -> FirstThingChoice in
+            FirstThingChoice(candidate: candidate(for: task, now: start, calendar: calendar),
+                             completed: task.completed || task.isResting)
         }
+        return FirstThingLogic.suggestions(choices).compactMap { byID[$0] }
+    }
+
+    func score(_ task: TaskItem, now: Date = Date()) -> Double {
+        candidate(for: task, now: now).score
+    }
+
+    /// Undated tasks untouched for 2+ weeks quietly rest instead of piling up.
+    /// Nothing is deleted. Runs at launch and on the first visit of each day.
+    func autoRestStaleTasks(in context: ModelContext, threshold: TimeInterval = ReturnLogic.staleThreshold, now: Date = Date()) throws {
+        let descriptor = FetchDescriptor<TaskItem>(
+            predicate: #Predicate { !$0.completed && !$0.isResting && $0.scheduledDate == nil && $0.scheduledTime == nil }
+        )
+        var changed = false
+        for task in try context.fetch(descriptor)
+        where ReturnLogic.shouldRest(lastTouched: task.lastTouchedAt, isDated: task.hasDeadline, now: now, threshold: threshold) {
+            task.isResting = true
+            changed = true
+        }
+        if changed { try context.save() }
+    }
+
+    /// The task happening right now, if any.
+    func currentTask(in tasks: [TaskItem], now: Date = Date()) -> TaskItem? {
+        tasks.first { task in
+            guard !task.completed, let start = task.scheduledTime, let end = task.endTime else { return false }
+            return start <= now && now < end
+        }
+    }
+
+    /// The next timed task after now.
+    func nextTask(in tasks: [TaskItem], now: Date = Date()) -> TaskItem? {
+        tasks
+            .filter { !$0.completed && !$0.isResting && ($0.scheduledTime ?? .distantPast) > now }
+            .min { ($0.scheduledTime ?? .distantFuture) < ($1.scheduledTime ?? .distantFuture) }
     }
 }
