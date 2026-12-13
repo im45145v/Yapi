@@ -342,15 +342,16 @@ private struct WeekGrid: View {
     }
 
     /// Hours shown: 7 AM to 11 PM, stretched if something sits outside.
+    /// A block ending at or after midnight needs the 11 PM row (see
+    /// CalendarEventLayout.hourRows), not hour 0.
     private var hourRange: ClosedRange<Int> {
-        var lo = 7, hi = 22
+        var rows: [ClosedRange<Int>] = []
         for day in days {
             for b in blocks(on: day) {
-                lo = min(lo, cal.component(.hour, from: b.start))
-                hi = max(hi, cal.component(.hour, from: b.end))
+                rows.append(CalendarEventLayout.hourRows(start: b.start, end: b.end, day: day, calendar: cal))
             }
         }
-        return lo...min(23, max(lo, hi))
+        return CalendarEventLayout.visibleHours(rows)
     }
 
     var body: some View {
@@ -429,7 +430,9 @@ private struct WeekGrid: View {
                 // Readable overlaps: nudge right by how many earlier blocks are still running.
                 let stack = items[..<index].filter { $0.end > block.start }.count
                 let y = max(0, CGFloat(block.start.timeIntervalSince(dayStart) / 3600) * hourHeight)
-                let h = max(16, CGFloat(block.end.timeIntervalSince(block.start) / 3600) * hourHeight - 2)
+                // Never past the bottom of the column (midnight).
+                let shownEnd = min(block.end, CalendarEventLayout.bounds(of: day, calendar: cal).end)
+                let h = max(16, CGFloat(shownEnd.timeIntervalSince(block.start) / 3600) * hourHeight - 2)
                 blockView(block)
                     .contextMenu { blockMenu(block, day: day) }
                     .frame(height: h, alignment: .top)

@@ -52,6 +52,17 @@ enum FocusClock {
         max(0, min(now.timeIntervalSince(start), max(0, planned)))
     }
 
+    /// Same, for a session found open at launch. When Yapi quit normally
+    /// (quitAt after the start) the session can't have run past the quit, so
+    /// only the time up to the quit counts. With no quit time, or one from
+    /// before the session (a crash), the time up to now counts as before.
+    static func creditedSeconds(start: Date, planned: TimeInterval, now: Date, quitAt: Date?) -> TimeInterval {
+        guard let quitAt, quitAt > start else {
+            return creditedSeconds(start: start, planned: planned, now: now)
+        }
+        return creditedSeconds(start: start, planned: planned, now: min(quitAt, now))
+    }
+
     /// New planned length after "+5": the extra time counts from now when
     /// the plan is already used up, so +5 always gives five real minutes.
     static func extended(start: Date, planned: TimeInterval, now: Date, by extra: TimeInterval) -> TimeInterval {

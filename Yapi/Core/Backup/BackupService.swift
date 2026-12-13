@@ -112,6 +112,9 @@ enum BackupService {
         if mode == .replace {
             safetyCopy = try saveSafetyCopy(context: context)
             for t in try context.fetch(FetchDescriptor<TaskItem>()) { NotificationService.shared.cancelReminders(for: t) }
+            // Let go of a running focus session before every session is
+            // deleted, so the menu bar never reads a deleted one.
+            FocusSessions.releaseActive()
             try context.delete(model: FocusSession.self)
             try context.delete(model: CaptureRecord.self)
             try context.delete(model: PomodoroSession.self)
