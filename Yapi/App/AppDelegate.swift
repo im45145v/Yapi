@@ -757,6 +757,9 @@ extension Notification.Name {
     static let yapiCaptureEscape = Notification.Name("yapi.captureEscape")
     static let yapiCaptureDebugUndo = Notification.Name("yapi.captureDebugUndo")
     static let yapiHotkeyChanged = Notification.Name("yapi.hotkeyChanged")
+    /// Posted just before every focus and flexible timer session is deleted
+    /// (Delete all, Replace import). Views that hold one let go of it.
+    static let yapiSessionsWillBeDeleted = Notification.Name("yapi.sessionsWillBeDeleted")
 }
 
 /// A floating panel that can take keyboard focus and closes on Esc.

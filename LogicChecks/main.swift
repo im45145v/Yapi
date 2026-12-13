@@ -1164,5 +1164,45 @@ do {
     check(!hk2Line.isEmpty && !hk2Line.contains("—") && !hk2Line.contains("–") && !hk2Line.contains("!") && !hk2Banned.contains { hk2Line.lowercased().contains($0) }, "hk2: the typing note is calm")
 }
 
+// Fixes 3 (fx3): menu bar visit on every open, folder model keys, focus after undo
+do {
+    // A: onAppear and the window becoming key on the same open count once.
+    let fx3Now = Date(timeIntervalSince1970: 1_800_000_000)
+    check(MenuBarVisit.isNewOpen(lastCounted: nil, now: fx3Now), "fx3: first open counts")
+    check(!MenuBarVisit.isNewOpen(lastCounted: fx3Now, now: fx3Now.addingTimeInterval(0.3)), "fx3: second signal of the same open is not a new visit")
+    check(MenuBarVisit.isNewOpen(lastCounted: fx3Now, now: fx3Now.addingTimeInterval(MenuBarVisit.debounce)), "fx3: an open after the debounce counts")
+    check(MenuBarVisit.isNewOpen(lastCounted: fx3Now, now: fx3Now.addingTimeInterval(3 * 3600)), "fx3: an open hours later counts")
+    check(MenuBarVisit.isNewOpen(lastCounted: fx3Now, now: fx3Now.addingTimeInterval(-60)), "fx3: a clock set back never blocks a visit")
+
+    // B: a folder named like a default takes its key only when it is free.
+    check(FolderRules.modelKeyToGive(name: "Work", current: nil, takenKeys: []) == "work", "fx3: a new Work folder takes the free work key")
+    check(FolderRules.modelKeyToGive(name: "  work ", current: nil, takenKeys: []) == "work", "fx3: any case and spacing")
+    check(FolderRules.modelKeyToGive(name: "Work", current: nil, takenKeys: ["work"]) == nil, "fx3: never a key another folder has (renamed default)")
+    check(FolderRules.modelKeyToGive(name: "Work", current: "work", takenKeys: ["work"]) == nil, "fx3: a folder with a key keeps it")
+    check(FolderRules.modelKeyToGive(name: "Chores", current: nil, takenKeys: []) == nil, "fx3: his own name gets no key")
+    // What he taught his own Work folder (by name) follows it to the key.
+    let fx3Others = FolderSeed.all.filter { $0.name != "Work" }
+    let fx3Own = FolderSeed(name: "Work", colorHex: "#E9A86A", iconName: "briefcase.fill", keywords: [], sortOrder: 1, modelKey: nil)
+    var fx3Votes: FolderLearning.Votes = [:]
+    for _ in 0..<2 {
+        fx3Votes = FolderLearning.record(title: "Review deck slides", folder: "Work", folders: fx3Others + [fx3Own], into: fx3Votes)
+    }
+    check(FolderLearning.suggest("slides for review", folders: fx3Others + [fx3Own], votes: fx3Votes) == "Work", "fx3: own Work learned by name")
+    let fx3Keyed = FolderSeed(name: "Work", colorHex: "#E9A86A", iconName: "briefcase.fill", keywords: [], sortOrder: 1,
+                              modelKey: FolderRules.modelKeyToGive(name: fx3Own.name, current: nil, takenKeys: Set(fx3Others.compactMap(\.modelKey))))
+    let fx3From = FolderLearning.key(for: fx3Own), fx3To = FolderLearning.key(for: fx3Keyed)
+    check(fx3From == "n:work" && fx3To == "m:work", "fx3: key moves from name to model key")
+    check(FolderLearning.suggest("slides for review", folders: fx3Others + [fx3Keyed], votes: fx3Votes) == nil, "fx3: without the move the votes would be stranded")
+    let fx3Moved = FolderLearning.renamed(fx3Votes, from: fx3From, to: fx3To)
+    check(FolderLearning.suggest("slides for review", folders: fx3Others + [fx3Keyed], votes: fx3Moved) == "Work", "fx3: moved votes still find Work")
+    check(FolderLearning.suggest("slides for review", folders: fx3Others, votes: FolderLearning.removing(fx3Moved, key: fx3To)) == nil, "fx3: a removed folder's votes steer nothing")
+
+    // D: Undo of a tick that ended a running session.
+    check(FocusClock.canResumeAfterUndo(sessionGone: false, sessionOpen: false, otherRunning: false), "fx3: undo resumes the ended session")
+    check(!FocusClock.canResumeAfterUndo(sessionGone: false, sessionOpen: false, otherRunning: true), "fx3: never two sessions at once")
+    check(!FocusClock.canResumeAfterUndo(sessionGone: true, sessionOpen: false, otherRunning: false), "fx3: a deleted session stays gone")
+    check(!FocusClock.canResumeAfterUndo(sessionGone: false, sessionOpen: true, otherRunning: false), "fx3: an open session is left alone")
+}
+
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

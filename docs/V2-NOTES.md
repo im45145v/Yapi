@@ -1150,3 +1150,53 @@ Check on a Mac:
 - VoiceOver on the timeline's current block and on the focus timer at zero.
 - Restore a backup with app cues on (Replace) while they are off: cues work
   without relaunch.
+
+## 13 Dec 2026: menu bar visit, folder keys, sessions on delete, undo and focus (branch yapi-v2-fixes-3). NOT Mac-compiled yet
+
+Four fixes from a review. All four were real.
+
+- **Every menu bar open is a visit.** A `.window` style MenuBarExtra can keep
+  its view alive between opens, so `.onAppear` may run only the first time;
+  welcome back, the pet's hello after a nap and the stale first-thing clear
+  then never ran again. The view now also listens for
+  `NSWindow.didBecomeKeyNotification` from its own window only (found with
+  `HostWindowReader`, a small NSViewRepresentable that only reads the window).
+  onAppear and becoming key on the same open count once
+  (`MenuBarVisit.isNewOpen`, 2 second debounce). No window is opened or shown.
+- **Folder model keys.** Launch backfill gave the default's key to any folder
+  named like a default, including his own "Work" made after he removed the
+  seeded one, but only at the next launch, and what he had taught that folder
+  (stored under "n:work") was stranded once it became "m:work". Now the key is
+  given the same way at once (add, rename to a default's free name, launch,
+  backup import) by `FolderRules.modelKeyToGive`, never a key another folder
+  has, and learned votes move with it. A removed folder's votes were already
+  dropped and votes for folders that don't exist are ignored, so nothing
+  steers guesses to a missing folder.
+- **Views that hold a session let go before Delete all and Replace import.**
+  `FocusSessions.releaseActive()` now also posts `.yapiSessionsWillBeDeleted`.
+  The Focus summary drops its session (and the flexible timer sheet flag); the
+  flexible timer sheet stops reading its session and task, skips its
+  record-on-close, and closes.
+- **Undo after "I finished X" during focus on X.** The tick ended the running
+  session (`endIfFocusing`), and undo only reopened the task. Now undo lets the
+  session run on (same start and plan, return count back to before the tick)
+  when no other session runs and it still exists (`FocusClock.canResumeAfterUndo`);
+  otherwise it stays ended and nothing points at it. A capture never starts or
+  ends focus in any other way. Undo of a new task that he later focused on
+  leaves the session running with no task (the relation nullifies), as before.
+
+LogicChecks: `fx3`.
+
+Check on a Mac:
+- Open the menu bar, close it, change the clock or wait past the welcome back
+  gap, open it again: "Welcome back" shows on the second open.
+- Wait for the pet's nap, open the menu bar a second time: the pet says hello.
+- Open and close the menu bar quickly a few times: no extra hellos, the main
+  window never opens.
+- Settings, Folders: remove Work, add a folder named Work, teach it by moving a
+  task there twice, relaunch: the guess still offers Work for those words.
+- Finish a focus session to see its summary, then Settings, Delete all data:
+  no crash, the summary is gone. Same with the flexible timer sheet open and
+  running, and with Backup, Replace.
+- Start "10 min on this" on a task, say "I finished <task>", then Undo last
+  capture: the task is open and the focus line is back with its time.

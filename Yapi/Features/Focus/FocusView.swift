@@ -45,6 +45,13 @@ struct FocusView: View {
         }
         .onAppear(perform: syncSelection)
         .onChange(of: appState.focusTaskID) { _, _ in syncSelection() }
+        // Delete all / Replace import: the summary's session (and its task)
+        // are about to be deleted, so stop showing them now.
+        .onReceive(NotificationCenter.default.publisher(for: .yapiSessionsWillBeDeleted)) { _ in
+            summary = nil
+            selectedTaskID = nil
+            showingFlexibleTimer = false
+        }
     }
 
     private func syncSelection() {

@@ -21,12 +21,15 @@ struct PomodoroView: View {
     @State private var endsAt = Date()
     @State private var keptGoing = false
     @State private var session: PomodoroSession?
+    /// Set when Delete all or Replace import is about to delete every
+    /// session and task: nothing here reads them again, and the sheet closes.
+    @State private var released = false
 
     var body: some View {
         VStack(spacing: DesignTokens.Spacing.md) {
             Text(Copy.pomodoroTitle)
                 .font(DesignTokens.Typography.title3)
-            if let task {
+            if !released, let task {
                 Text(task.title)
                     .font(DesignTokens.Typography.caption)
                     .foregroundStyle(DesignTokens.Colors.textSecondary)
@@ -48,7 +51,12 @@ struct PomodoroView: View {
         }
         .onDisappear {
             // Closing the sheet mid-session still records the time spent.
-            if phase != .setup, let session, session.endedAt == nil { finish() }
+            if !released, phase != .setup, let session, session.endedAt == nil { finish() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .yapiSessionsWillBeDeleted)) { _ in
+            released = true
+            session = nil
+            dismiss()
         }
     }
 
@@ -169,7 +177,7 @@ struct PomodoroView: View {
     }
 
     private func finish() {
-        guard let session, session.endedAt == nil else { return }
+        guard !released, let session, session.endedAt == nil else { return }
         session.checkIn = checkIn.trimmingCharacters(in: .whitespacesAndNewlines)
         session.end(keptGoing: keptGoing)
         try? modelContext.save()

@@ -33,11 +33,19 @@ enum CaptureActions {
         let text = label(command, target: target, now: now)
         switch (command, target) {
         case (.complete, .task(let task)):
+            // Ticking the task a focus session is on ends that session
+            // (FocusSessions.endIfFocusing). Remember it, so Undo can let it
+            // run on as if the tick never happened.
+            let focusing = FocusSessions.sessionFocusing(on: task)
+            let returnsBefore = task.returnCount
             task.complete()
             NotificationService.shared.cancelReminders(for: task)
             return Outcome(label: text, icon: "checkmark.circle.fill", revert: {
                 task.reopen()
                 NotificationService.shared.scheduleReminders(for: task)
+                if let focusing {
+                    FocusSessions.resumeAfterUndo(focusing, task: task, returnCountBefore: returnsBefore)
+                }
             })
         case (.complete, .habit(let habit)):
             let wasDone = habit.isDone(on: now)

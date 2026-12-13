@@ -21,20 +21,27 @@ enum FolderStore {
         }
     }
 
-    /// Launch: give the stored default folders their model keys (stores made
-    /// before keys existed), then load the catalog.
+    /// Launch (and after a backup import): give folders named like a default
+    /// the default's model key when it is free (stores and backups made before
+    /// keys existed), then load the catalog. What he taught a folder under its
+    /// name ("n:work") moves to its new key ("m:work"), so it isn't lost.
     static func prepare(container: ModelContainer) {
         let context = ModelContext(container)
         if let folders = try? context.fetch(FetchDescriptor<Folder>()) {
-            var changed = false
+            var taken = Set(folders.compactMap(\.modelKey))
+            var moves: [(from: String, to: String)] = []
             for folder in folders where folder.modelKey == nil {
-                if let seed = FolderSeed.defaultNamed(folder.name), let key = seed.modelKey,
-                   !folders.contains(where: { $0.modelKey == key }) {
+                if let key = FolderRules.modelKeyToGive(name: folder.name, current: nil, takenKeys: taken) {
+                    let oldKey = FolderLearning.key(for: folder.seed)
                     folder.modelKey = key
-                    changed = true
+                    taken.insert(key)
+                    moves.append((from: oldKey, to: FolderLearning.key(for: folder.seed)))
                 }
             }
-            if changed { try? context.save() }
+            if !moves.isEmpty {
+                try? context.save()
+                for move in moves { FolderLearning.folderRenamed(from: move.from, to: move.to) }
+            }
         }
         refreshCatalog(context: context)
     }
@@ -64,8 +71,13 @@ enum FolderStore {
         if let problem = FolderRules.problem(with: rawName, existing: existing.map(\.name)) {
             throw StoreError.name(problem)
         }
-        let folder = Folder(name: FolderRules.cleanName(rawName), colorHex: colorHex, iconName: iconName,
-                            keywords: keywords, sortOrder: FolderRules.nextSortOrder(existing: existing.map(\.seed)))
+        let name = FolderRules.cleanName(rawName)
+        // Made again after the default was removed: the same key now, not
+        // only after the next launch (see prepare).
+        let key = FolderRules.modelKeyToGive(name: name, current: nil, takenKeys: Set(existing.compactMap(\.modelKey)))
+        let folder = Folder(name: name, colorHex: colorHex, iconName: iconName,
+                            keywords: keywords, sortOrder: FolderRules.nextSortOrder(existing: existing.map(\.seed)),
+                            modelKey: key)
         context.insert(folder)
         try context.save()
         refreshCatalog(context: context)
@@ -78,21 +90,31 @@ enum FolderStore {
         let oldName = folder.name
         let oldLearningKey = FolderLearning.key(for: folder.seed)
         var newName = oldName
+        var otherKeys = Set<String>()
         if !folder.isInbox {
-            let others = allFolders(context: context).filter { $0.id != folder.id }.map(\.name)
-            if let problem = FolderRules.problem(with: rawName, existing: others, renaming: oldName) {
+            let others = allFolders(context: context).filter { $0.id != folder.id }
+            if let problem = FolderRules.problem(with: rawName, existing: others.map(\.name), renaming: oldName) {
                 throw StoreError.name(problem)
             }
             newName = FolderRules.cleanName(rawName)
+            otherKeys = Set(others.compactMap(\.modelKey))
         }
         folder.name = newName
         folder.colorHex = colorHex
         folder.iconName = iconName
         folder.keywords = folder.isInbox ? [] : keywords
+        // Renamed to a default's name whose key is free: that key now, as
+        // prepare would give it at the next launch.
+        if !folder.isInbox, let key = FolderRules.modelKeyToGive(name: newName, current: folder.modelKey, takenKeys: otherKeys) {
+            folder.modelKey = key
+        }
         if newName != oldName {
             reassign(from: oldName, to: newName, context: context)
-            // His own folders are keyed by name: what they learned follows.
-            FolderLearning.folderRenamed(from: oldLearningKey, to: FolderLearning.key(for: folder.seed))
+        }
+        // His own folders are keyed by name: what they learned follows.
+        let newLearningKey = FolderLearning.key(for: folder.seed)
+        if newLearningKey != oldLearningKey {
+            FolderLearning.folderRenamed(from: oldLearningKey, to: newLearningKey)
         }
         try context.save()
         refreshCatalog(context: context)

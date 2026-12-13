@@ -83,10 +83,44 @@ enum FocusSessions {
         return session
     }
 
+    /// The running session, when it is on this task (by id).
+    static func sessionFocusing(on task: TaskItem, appState: AppState = .shared) -> FocusSession? {
+        guard let session = appState.activeFocusSession, session.task?.id == task.id else { return nil }
+        return session
+    }
+
+    /// Undo of a capture that ticked the task a running session was on (so
+    /// endIfFocusing ended it): the session runs on, open again with its own
+    /// start and plan, and the task's return count is what it was before the
+    /// tick. Only when no other session runs now and this one still exists;
+    /// otherwise it stays ended, as credited, and nothing points at it.
+    /// Returns true when it runs again.
+    @discardableResult
+    static func resumeAfterUndo(_ session: FocusSession, task: TaskItem, returnCountBefore: Int,
+                                appState: AppState = .shared, companion: CompanionService = .shared) -> Bool {
+        let gone = session.isDeleted || session.modelContext == nil
+        guard FocusClock.canResumeAfterUndo(sessionGone: gone, sessionOpen: session.endTime == nil,
+                                            otherRunning: appState.activeFocusSession != nil) else { return false }
+        session.endTime = nil
+        session.actualDuration = 0
+        session.completed = false
+        session.endedEarly = false
+        // endIfFocusing counted the tick as coming back; End will count it
+        // again later, so the task goes back to what it had.
+        task.returnCount = min(task.returnCount, max(0, returnCountBefore))
+        try? session.modelContext?.save()
+        appState.activeFocusSession = session
+        companion.reactToFocusStart()
+        return true
+    }
+
     /// Before every focus session is deleted (Delete all, Replace import):
     /// lets go of the running one first, so nothing (the menu bar reads its
-    /// start time every few seconds) touches a deleted object.
+    /// start time every few seconds) touches a deleted object. Also tells the
+    /// views that hold a session (the Focus summary, the flexible timer
+    /// sheet) to let go of theirs; they do it right away, before the delete.
     static func releaseActive(appState: AppState = .shared, companion: CompanionService = .shared) {
+        NotificationCenter.default.post(name: .yapiSessionsWillBeDeleted, object: nil)
         appState.focusTaskID = nil
         guard appState.activeFocusSession != nil else { return }
         appState.activeFocusSession = nil
