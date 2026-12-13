@@ -738,3 +738,17 @@ extension Copy {
     static let backupMerged = "Merged. Added %d tasks and %d habits."
     static let backupReplaced = "Replaced. The earlier copy is saved as %@."
 }
+
+// MARK: - Tomorrow's first thing (picked the evening before)
+
+extension Copy {
+    static let firstThingEveningTitle = "Pick tomorrow's first thing"
+    static let firstThingEveningHelp = "Choosing tonight makes starting tomorrow easier. It waits here in the morning."
+    static let firstThingNotNow = "Not now"
+    static let firstThingPickHelp = "Make this the first thing tomorrow"
+    static let firstThingLabel = "First thing"
+    static let firstThingSettingsSection = "Tomorrow's first thing"
+    static let firstThingSettingsToggle = "Pick tomorrow's first thing in the evening"
+    static let firstThingSettingsFrom = "Ask from"
+    static let firstThingSettingsNote = "In the evening the menu bar offers up to three open tasks. The one you pick shows first the next day, with its tiny step. No reminders, and it clears by itself."
+}

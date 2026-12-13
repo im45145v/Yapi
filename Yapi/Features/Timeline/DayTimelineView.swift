@@ -21,6 +21,10 @@ struct DayTimelineView: View {
     /// Optional, read-only, off by default (Settings).
     @ObservedObject private var macCalendar = MacCalendarService.shared
     @ObservedObject private var composio = ComposioCalendarService.shared
+    // Tomorrow's first thing, picked last evening (off by default).
+    @AppStorage(FirstThingLogic.enabledKey) private var firstThingOn = false
+    @AppStorage(FirstThingLogic.taskIDKey) private var firstThingID = ""
+    @AppStorage(FirstThingLogic.forDayKey) private var firstThingForDay = ""
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -31,6 +35,7 @@ struct DayTimelineView: View {
             guard composio.showsEventsInToday else { return }
             await composio.loadEvents(on: appState.viewingDay ?? Date())
         }
+        .onAppear { FirstThingStore.clearIfStale(context: modelContext) }
     }
 
     /// A task or a timed habit, in time order on the river.
@@ -91,19 +96,26 @@ struct DayTimelineView: View {
         // Untimed tasks are never invisible: today's plus anything captured
         // today without a day sit in "Any time today".
         let capturedToday: (TaskItem) -> Bool = { cal.isDate($0.createdAt, inSameDayAs: now) }
-        let anyTime = openTasks.filter { task in
+        // Today's first thing sits at the top on its own, so the lists below
+        // leave it out (a timed one keeps its place on the river too).
+        let firstThing: TaskItem? = isToday
+            ? FirstThingStore.activeTask(in: openTasks, enabled: firstThingOn, taskID: firstThingID, forDay: firstThingForDay, now: now)
+            : nil
+        let pickedID: UUID? = firstThing?.id
+        let listed: [TaskItem] = openTasks.filter { $0.id != pickedID }
+        let anyTime = listed.filter { task in
             task.scheduledTime == nil && (task.isOn(day: day) || (isToday && task.day == nil && capturedToday(task)))
         }
         .sorted { $0.createdAt > $1.createdAt }
-        let slipped = isToday ? openTasks.filter { task in
+        let slipped = isToday ? listed.filter { task in
             guard let d = task.day else { return false }
             return d < today
         } : []
-        let upcoming = isToday ? openTasks.filter { task in
+        let upcoming = isToday ? listed.filter { task in
             guard let d = task.day else { return false }
             return d > today
         } : []
-        let someday = isToday ? openTasks.filter { $0.day == nil && !capturedToday($0) } : []
+        let someday = isToday ? listed.filter { $0.day == nil && !capturedToday($0) } : []
         let doneThatDay = doneTasks.filter { task in
             guard let at = task.completedAt else { return false }
             return cal.isDate(at, inSameDayAs: day)
@@ -121,6 +133,11 @@ struct DayTimelineView: View {
                 }
 
                 header(now: now, day: day, isToday: isToday)
+
+                if let firstThing {
+                    FirstThingCard(task: firstThing)
+                        .transition(.opacity)
+                }
 
                 if !anyTimeHabits.isEmpty {
                     VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {

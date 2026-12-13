@@ -32,6 +32,12 @@ struct MenuBarContentView: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var companion: CompanionService
     @AppStorage(CompanionService.enabledKey) private var showPet = true
+    // Tomorrow's first thing (off by default, see FirstThingLogic).
+    @AppStorage(FirstThingLogic.enabledKey) private var firstThingOn = false
+    @AppStorage(FirstThingLogic.eveningHourKey) private var firstThingHour = FirstThingLogic.defaultEveningHour
+    @AppStorage(FirstThingLogic.taskIDKey) private var firstThingID = ""
+    @AppStorage(FirstThingLogic.forDayKey) private var firstThingForDay = ""
+    @AppStorage(FirstThingLogic.dismissedKey) private var firstThingDismissed = ""
 
     @Query(filter: #Predicate<TaskItem> { !$0.completed && !$0.isResting },
            sort: \TaskItem.scheduledTime)
@@ -55,14 +61,18 @@ struct MenuBarContentView: View {
         .frame(width: 260)
         // Opening the menu bar window is a visit: checks the gap (welcome
         // back) before recording it. Never opens the main window.
-        .onAppear { appState.noteEngagement() }
+        .onAppear {
+            appState.noteEngagement()
+            FirstThingStore.clearIfStale(context: modelContext)
+        }
     }
 
     /// First untimed task for today (or captured today), so the menu still
     /// offers one small thing when nothing is timed.
-    private func anyTimeTask(now: Date) -> TaskItem? {
+    private func anyTimeTask(now: Date, excluding skipID: UUID? = nil) -> TaskItem? {
         let cal = Calendar.current
         return openTasks
+            .filter { $0.id != skipID }
             .filter { $0.scheduledTime == nil && ($0.isOn(day: now) || ($0.day == nil && cal.isDate($0.createdAt, inSameDayAs: now))) }
             .sorted { $0.createdAt > $1.createdAt }
             .first
@@ -73,6 +83,16 @@ struct MenuBarContentView: View {
         let ranking = RankingService()
         let current = ranking.currentTask(in: openTasks, now: now)
         let next = ranking.nextTask(in: openTasks, now: now)
+        // Picked last evening; shown first, and never twice.
+        let first = FirstThingStore.activeTask(in: openTasks, enabled: firstThingOn, taskID: firstThingID, forDay: firstThingForDay, now: now)
+        let shownCurrent: TaskItem? = (current != nil && current?.id == first?.id) ? nil : current
+        let shownNext: TaskItem? = (next != nil && next?.id == first?.id) ? nil : next
+        let loose: TaskItem? = (current == nil && next == nil) ? anyTimeTask(now: now, excluding: first?.id) : nil
+        let eveningSuggestions: [TaskItem] = FirstThingLogic.shouldShowEveningRow(
+            enabled: firstThingOn, eveningHour: firstThingHour, pickedForDay: firstThingForDay,
+            dismissedEvening: firstThingDismissed, now: now, calendar: .current)
+            ? ranking.firstThingSuggestions(in: openTasks, for: FirstThingLogic.pickDay(now: now, calendar: .current))
+            : []
 
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
@@ -93,6 +113,17 @@ struct MenuBarContentView: View {
                 }
             }
 
+            if !eveningSuggestions.isEmpty {
+                FirstThingEveningRow(suggestions: eveningSuggestions, onPick: { task in
+                    pickFirstThing(task)
+                }, onNotNow: {
+                    withAnimation(DesignTokens.Animation.gentle) {
+                        firstThingDismissed = FirstThingLogic.eveningString(now: Date(), calendar: .current)
+                    }
+                })
+                .transition(.opacity)
+            }
+
             if appState.showingReturnCard {
                 Label(Copy.menuBarWelcomeBack, systemImage: "sun.max")
                     .font(DesignTokens.Typography.caption)
@@ -100,13 +131,24 @@ struct MenuBarContentView: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                if let current {
-                    anchorLine(label: Copy.menuBarNowLabel, task: current, now: now, isNow: true)
+                if let first {
+                    anchorLine(label: Copy.firstThingLabel, task: first, now: now, isNow: current?.id == first.id)
+                    if let step = FirstThingStore.tinyStep(of: first) {
+                        Text(Copy.taskTinyStep + ": " + step)
+                            .font(DesignTokens.Typography.caption)
+                            .foregroundStyle(DesignTokens.Colors.textTertiary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .padding(.leading, 12)
+                    }
                 }
-                if let next {
-                    anchorLine(label: Copy.menuBarNextLabel, task: next, now: now, isNow: false)
+                if let shownCurrent {
+                    anchorLine(label: Copy.menuBarNowLabel, task: shownCurrent, now: now, isNow: true)
                 }
-                if current == nil && next == nil, let loose = anyTimeTask(now: now) {
+                if let shownNext {
+                    anchorLine(label: Copy.menuBarNextLabel, task: shownNext, now: now, isNow: false)
+                }
+                if let loose {
                     anchorLine(label: Copy.menuBarAnyTimeLabel, task: loose, now: now, isNow: false)
                 }
                 if let justDone {
@@ -115,7 +157,7 @@ struct MenuBarContentView: View {
                         .foregroundStyle(DesignTokens.Colors.success)
                         .transition(.opacity)
                 }
-                if current == nil && next == nil && anyTimeTask(now: now) == nil && justDone == nil {
+                if first == nil && shownCurrent == nil && shownNext == nil && loose == nil && justDone == nil {
                     Text(Copy.menuBarNoTasks)
                         .font(DesignTokens.Typography.caption)
                         .foregroundStyle(DesignTokens.Colors.textSecondary)
@@ -159,7 +201,7 @@ struct MenuBarContentView: View {
             if showMore {
                 HStack(spacing: 4) {
                     SectionDoor(title: Copy.menuBarFocus, icon: "timer") {
-                        appState.startFocus(on: current ?? next)
+                        appState.startFocus(on: current ?? first ?? next)
                         open(.focus)
                     }
                     SectionDoor(title: Copy.menuBarJournal, icon: "book") { open(.journal) }
@@ -253,7 +295,10 @@ struct MenuBarContentView: View {
                 Button(Copy.menuBarSnooze15) { snooze(task) { $0.snooze(minutes: 15) } }
                 Button(Copy.menuBarSnooze60) { snooze(task) { $0.snooze(minutes: 60) } }
                 Button(Copy.menuBarSnoozeEvening) { snooze(task) { $0.moveToThisEvening() } }
-                Button(Copy.menuBarSnoozeTomorrow) { snooze(task) { $0.moveToTomorrow() } }
+                Button(Copy.menuBarSnoozeTomorrow) {
+                    FirstThingStore.clearIfActive(task)
+                    snooze(task) { $0.moveToTomorrow() }
+                }
             } label: {
                 Image(systemName: "clock.arrow.circlepath")
                     .foregroundStyle(DesignTokens.Colors.textSecondary)
@@ -268,8 +313,17 @@ struct MenuBarContentView: View {
         .font(.system(size: 12))
     }
 
+    /// Stores the pick for tomorrow (or for today, between midnight and 4 AM).
+    private func pickFirstThing(_ task: TaskItem) {
+        withAnimation(DesignTokens.Animation.gentle) {
+            firstThingID = task.id.uuidString
+            firstThingForDay = FirstThingLogic.pickDayString(now: Date(), calendar: .current)
+        }
+    }
+
     private func complete(_ task: TaskItem) {
         task.complete()
+        FirstThingStore.clearIfPicked(task)
         NotificationService.shared.cancelReminders(for: task)
         try? modelContext.save()
         companion.reactToTaskCompletion(task)

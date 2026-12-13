@@ -54,6 +54,8 @@ struct SettingsView: View {
             
             GentleRemindersSettingsSection()
 
+            FirstThingSettingsSection()
+
             Section(Copy.settingsVoice) {
                 Picker(Copy.settingsVoiceLanguage, selection: $captureLanguage) {
                     Text(String(format: Copy.settingsVoiceSameAsMac, SpeechService.displayName(Locale.current))).tag("")
@@ -424,6 +426,30 @@ struct GentleRemindersSettingsSection: View {
     static func hourText(_ hour: Int) -> String {
         let d = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: Date()) ?? Date()
         return Format.time(d)
+    }
+}
+
+/// Tomorrow's first thing, picked in the evening from the menu bar. Off by
+/// default. No notification: the row only shows when he opens the menu bar.
+struct FirstThingSettingsSection: View {
+    @AppStorage(FirstThingLogic.enabledKey) private var enabled = false
+    @AppStorage(FirstThingLogic.eveningHourKey) private var eveningHour = FirstThingLogic.defaultEveningHour
+
+    var body: some View {
+        Section(Copy.firstThingSettingsSection) {
+            Toggle(Copy.firstThingSettingsToggle, isOn: $enabled)
+            if enabled {
+                Picker(Copy.firstThingSettingsFrom, selection: $eveningHour) {
+                    ForEach(FirstThingLogic.eveningHours, id: \.self) { h in
+                        Text(GentleRemindersSettingsSection.hourText(h)).tag(h)
+                    }
+                }
+            }
+            Text(Copy.firstThingSettingsNote)
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 
