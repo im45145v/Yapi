@@ -647,3 +647,12 @@ Check on a Mac:
 - Old data recorded under the wall-clock rule stays as it was; the median keeps those
   outliers from flipping the insight; the suggestion skips any 4 hours or more with no
   focus session.
+
+## Agent kit and copy rules in CI (13 Dec 2026, branch yapi-v2-agent-kit)
+
+- `CLAUDE.md` at the root explains what Yapi solves, the owner's rules, the layout and how to check work without a Mac.
+- `.claude/agents/adhd-ux-reviewer.md` reviews a diff against the no-guilt, time-visible, low-friction principles.
+- `.claude/agents/ci-fixer.md` reads failed Checks logs and makes the smallest fix.
+- `.claude/skills/yapi-feature/SKILL.md` is the end to end recipe for a feature.
+- `scripts/copy_lint.py` checks every string in `Copy.swift` for dashes, exclamation marks, emoji and the banned words listed at the top of that file. A new "Copy rules" job runs it on every PR.
+- No app code changed, so nothing needs checking on a Mac.
