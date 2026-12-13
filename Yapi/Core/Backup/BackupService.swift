@@ -23,7 +23,7 @@ enum BackupService {
         b.appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         b.exportedAt = Date()
         b.folders = try context.fetch(FetchDescriptor<Folder>(sortBy: [SortDescriptor(\.sortOrder)])).map {
-            .init(id: $0.id, name: $0.name, colorHex: $0.colorHex, iconName: $0.iconName, keywords: $0.keywords, sortOrder: $0.sortOrder)
+            .init(id: $0.id, name: $0.name, colorHex: $0.colorHex, iconName: $0.iconName, keywords: $0.keywords, sortOrder: $0.sortOrder, modelKey: $0.modelKey)
         }
         b.people = try context.fetch(FetchDescriptor<Person>()).map {
             .init(id: $0.id, name: $0.name, extractedFrom: $0.extractedFrom, firstMentioned: $0.firstMentioned)
@@ -126,12 +126,18 @@ enum BackupService {
         }
 
         // Folders (by name)
-        var folderNames = Set(try context.fetch(FetchDescriptor<Folder>()).map { $0.name.lowercased() })
+        let existingFolders = try context.fetch(FetchDescriptor<Folder>())
+        var folderNames = Set(existingFolders.map { $0.name.lowercased() })
+        // A default folder renamed on one Mac keeps its model key; never give
+        // two folders the same key.
+        var modelKeys = Set(existingFolders.compactMap(\.modelKey))
         for f in backup.folders where !folderNames.contains(f.name.lowercased()) {
-            let folder = Folder(name: f.name, colorHex: f.colorHex, iconName: f.iconName, keywords: f.keywords, sortOrder: f.sortOrder)
+            let key = f.modelKey.flatMap { modelKeys.contains($0) ? nil : $0 }
+            let folder = Folder(name: f.name, colorHex: f.colorHex, iconName: f.iconName, keywords: f.keywords, sortOrder: f.sortOrder, modelKey: key)
             folder.id = f.id
             context.insert(folder)
             folderNames.insert(f.name.lowercased())
+            if let key { modelKeys.insert(key) }
         }
 
         // People
@@ -279,6 +285,7 @@ enum BackupService {
         }
 
         try context.save()
+        FolderStore.prepare(container: context.container)
         HabitReminderScheduler.shared.refresh()
         return safetyCopy
     }
