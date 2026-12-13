@@ -40,6 +40,16 @@ enum CompanionLogic {
         mood(lastSeen: lastSeen, now: now, calendar: calendar) == .napping ? .greeting : .awake
     }
 
+    /// Whether the welcome back card should make the pet say hello. Once per
+    /// return: not while a hello is already on its way or showing, and not
+    /// again within a nap's length of the last hello (opening Today again,
+    /// or the menu bar having said it first).
+    static func greetsOnReturn(lastGreeting: Date?, greetingUnderway: Bool, now: Date) -> Bool {
+        if greetingUnderway { return false }
+        guard let lastGreeting else { return true }
+        return now.timeIntervalSince(lastGreeting) >= napAfter
+    }
+
     // MARK: - Effort
 
     /// Effort behind one finished task. Hard tasks and tasks you kept coming
