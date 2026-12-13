@@ -1002,3 +1002,60 @@ What to check on a Mac:
 - Make your own folder "Gym", move "treadmill session" there twice, then
   rename the folder to "Fitness": "treadmill" now suggests Fitness. Remove
   it: "treadmill" suggests nothing.
+
+## 13 Dec 2026: tomorrow's first thing (branch yapi-v2-first-thing). NOT Mac-compiled yet
+
+Research brief §1.2 and §1.3: starting costs more than continuing, and a cue
+placed where you act beats remembering at a time. So the first step of the day
+can be chosen calmly the evening before and wait in the menu bar.
+
+- **Opt-in.** Settings, "Tomorrow's first thing": a toggle "Pick tomorrow's
+  first thing in the evening" (`yapi.firstThing.enabled`, off) and "Ask from"
+  with 5 PM to 11 PM (`yapi.firstThing.eveningHour`, default 20).
+- **Evening row.** From that hour, the menu bar window shows one quiet row
+  under the date: "Pick tomorrow's first thing", up to three open tasks
+  (the return ranking from `ReturnLogic`, scored as of the start of tomorrow)
+  and "Not now". One click picks; the id and the day it is for go in
+  `yapi.firstThing.taskID` and `yapi.firstThing.forDay` (yyyy-MM-dd).
+  "Not now" stores the evening in `yapi.firstThing.dismissedEvening` and the row
+  stays away until the next evening. No notification, no window opens.
+- **Around midnight.** 00:00 up to 04:00 still counts as "tonight" for the day
+  before: the row can still show, and a pick made at 00:30 is for that same day
+  (it shows straight away).
+- **Next day.** From midnight, the menu bar's now/next box shows it first as
+  "First thing" with its tiny step (when it has one not yet done), and Today
+  shows a small card at the top. It is left out of the lists below in Today and
+  of the Now/Next/Any time lines in the bar, so it never shows twice. A timed
+  first thing keeps its place on the river too.
+- **Clearing.** Done (from the bar or the card), moved to tomorrow from the
+  bar's Later menu, or the day passes: the pick clears silently. Done anywhere
+  else hides it at once and clears it the next time the bar or Today appears.
+  Nothing ever mentions a pick that was not done.
+- No SwiftData changes. Pure rules in `Core/Ranking/FirstThingLogic.swift`
+  (checked in LogicChecks: 7:59 vs 8:00 PM, 00:30, 03:59 vs 04:00, rollover,
+  New Year, cleared after completion, suggestions). UserDefaults glue in
+  `Core/Ranking/FirstThingStore.swift`, views in
+  `Features/MenuBar/FirstThingViews.swift`.
+- The three pick keys are plain `yapi.*` settings, so a backup carries them.
+  On another Mac the id matches the same task after an import, or the pick
+  simply clears.
+
+Check on a Mac:
+- It builds. Settings shows "Tomorrow's first thing" with the toggle off; turning
+  it on shows "Ask from" with 5 PM to 11 PM, 8 PM selected.
+- Set "Ask from" to the current hour. Open the menu bar: the row shows up to
+  three open tasks and "Not now", above Now/Next. The bar stays 260 pt wide and
+  long titles truncate.
+- Press "Not now": the row goes and stays gone after closing and reopening the
+  bar this evening.
+- Pick one (after `defaults delete <bundle id> yapi.firstThing.dismissedEvening`):
+  the row goes; nothing else changes tonight.
+- Next morning (or set the clock past midnight): the bar shows "First thing"
+  with the task first, plus "Tiny step: ..." when the task has one, and Today
+  shows the card at the top. The task is not repeated below.
+- Tick it in the bar, on the card, or in the list: it disappears quietly and
+  does not come back. Leave one undone past midnight: it is simply gone, no
+  message.
+- Pick at 00:30: it shows as today's first thing right away.
+- Turn the toggle off: the row and the label disappear.
+- The main window never opens by itself and no notification appears.
