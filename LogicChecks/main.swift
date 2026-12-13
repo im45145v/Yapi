@@ -272,6 +272,9 @@ check(EventProposalParser.explicitIntent("schedule call with Riya tomorrow 5pm")
 check(EventProposalParser.explicitIntent("call mom at 6") == nil, "no intent: plain task")
 check(EventProposalParser.explicitIntent("buy a calendar for my desk") == nil, "no intent: calendar as a thing")
 check(EventProposalParser.explicitIntent("add to calendar") == nil, "no intent: nothing after the words")
+// Date words come from NSDataDetector, which exists only on Apple platforms.
+// On Linux these are skipped; the macOS CI job runs them.
+#if canImport(Darwin)
 if let e1 = EventProposalParser.parse("meeting with Prem tomorrow 4pm for 30 min", now: enow) {
     check(e1.title == "Meeting with Prem", "event title: \(e1.title)")
     check(ecal.isDate(e1.start, inSameDayAs: etomorrow), "event day tomorrow")
@@ -295,6 +298,9 @@ if let e5 = EventProposalParser.parse("call with Riya tomorrow 6pm for 1 hour", 
     check(e5.durationMinutes == 60 && ecal.component(.hour, from: e5.start) == 18, "1 hour at 6 PM")
     check(e5.title == "Call with Riya", "title keeps person, no invented people: \(e5.title)")
 } else { check(false, "event parse 5") }
+#else
+print("skip: event date parsing needs NSDataDetector (Apple only)")
+#endif
 check(EventProposalParser.looksLikeEvent("meeting with Prem tomorrow 4pm"), "looks like event")
 check(!EventProposalParser.looksLikeEvent("buy milk at 5pm"), "task is not an event")
 check(!EventProposalParser.looksLikeEvent("meeting notes"), "no time, no offer")
