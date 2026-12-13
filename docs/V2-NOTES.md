@@ -648,6 +648,44 @@ Check on a Mac:
   outliers from flipping the insight; the suggestion skips any 4 hours or more with no
   focus session.
 
+## Focus in the menu bar, one-click start, crash recovery (13 Dec 2026, branch yapi-v2-focus-menubar). NOT Mac-compiled yet
+
+- **Time in line of sight** (research 1.1, 1.2, 1.6): while a focus session
+  runs, the menu bar's Now line shows the intent, "12m left" and a thin bar
+  that drains. Hover shows +5 min and End. End uses the same path as the
+  Focus screen and shows "You worked 12m" in the card for a few seconds.
+  Time up is a quiet "Time's up" line, no sound, no colour change.
+- **One-click start**: hovering a Now / Next / Any time task shows a timer
+  button, "10 min on this". It starts a 10-minute session on that task; the
+  intent is its tiny next step if one is set and not done, else its title.
+  Hidden while a session is running. The main window stays closed.
+- **One shared path**: `Core/Focus/FocusSessions.swift` starts, extends and
+  ends sessions for both the Focus screen and the menu bar. +5 now counts
+  from now once time is up (before, +5 after time up could still read
+  "Time's up").
+- **Quit or crash**: at launch, open sessions are found (fetch all, filter in
+  Swift). The newest focus session resumes if it is still inside its planned
+  time plus 15 minutes; every other open focus or flexible-timer session is
+  closed with min(time passed, planned), never negative. Nothing is deleted.
+- **Pure math** in `Core/Focus/FocusClock.swift`, checked by LogicChecks
+  (midway, past planned, relaunch at 10 of 25 minutes, relaunch 5 hours later,
+  start in the future, +5 after time up).
+
+**Needs a Mac click-through**
+1. Start a session from the menu bar timer button on a Now or Next task: the
+   Now line switches to the intent with "10m left" and a full bar; no window opens.
+2. Leave the menu bar open a minute: minutes and bar update (every 5 s).
+3. Hover the focus line: +5 min and the stop button fit in 260 pt without
+   pushing the intent off; +5 changes "left" right away.
+4. End from the menu bar: "You worked ..." shows in the card and fades; the
+   Focus screen in the main window (if open) goes back to its start view.
+5. Start in the main window's Focus screen, open the menu bar: same session.
+6. Quit Yapi mid-session and relaunch within the time: the session is back in
+   the menu bar and Focus screen. Quit, set the plan short or wait past it plus
+   15 minutes, relaunch: no running session; Patterns counts the planned time.
+7. Open the flexible timer sheet, start, quit the app: on relaunch that
+   PomodoroSession has an end time.
+
 ## 13 Dec 2026: accessibility pass (branch yapi-v2-a11y). NOT Mac-compiled yet
 
 Nothing looks different for sighted users. Every change is an accessibility

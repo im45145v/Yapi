@@ -108,9 +108,8 @@ struct FocusView: View {
     // MARK: - Active
 
     private func activeView(session: FocusSession, now: Date) -> some View {
-        let elapsed = now.timeIntervalSince(session.startTime)
-        let remaining = max(0, session.plannedDuration - elapsed)
-        let fraction = session.plannedDuration > 0 ? remaining / session.plannedDuration : 0
+        let remaining = FocusClock.remaining(start: session.startTime, planned: session.plannedDuration, now: now)
+        let fraction = FocusClock.fraction(start: session.startTime, planned: session.plannedDuration, now: now)
 
         return VStack(spacing: DesignTokens.Spacing.lg) {
             if showPet { CompanionPetView(mood: .working) }
@@ -149,11 +148,10 @@ struct FocusView: View {
 
             HStack(spacing: DesignTokens.Spacing.md) {
                 Button(Copy.focusAddFive) {
-                    session.plannedDuration += 5 * 60
-                    try? modelContext.save()
+                    FocusSessions.addTime(context: modelContext, appState: appState)
                 }
                 .buttonStyle(SoftButtonStyle())
-                Button(Copy.focusEnd) { endSession(session, now: now) }
+                Button(Copy.focusEnd) { endSession() }
                     .buttonStyle(SoftButtonStyle(tint: DesignTokens.Colors.textSecondary))
             }
 
@@ -201,24 +199,13 @@ struct FocusView: View {
     // MARK: - Logic
 
     private func startSession() {
-        let task = selectedTask
-        let trimmed = intent.trimmingCharacters(in: .whitespacesAndNewlines)
-        let session = FocusSession(task: task, intent: trimmed.isEmpty ? (task?.title ?? "") : trimmed, plannedDuration: selectedDuration)
-        modelContext.insert(session)
-        task?.touch()
-        try? modelContext.save()
-        appState.activeFocusSession = session
-        appState.focusTaskID = nil
-        companion.reactToFocusStart()
+        FocusSessions.start(task: selectedTask, intent: intent, planned: selectedDuration,
+                            context: modelContext, appState: appState, companion: companion)
         intent = ""
     }
 
-    private func endSession(_ session: FocusSession, now: Date) {
-        session.end(early: now.timeIntervalSince(session.startTime) < session.plannedDuration - 60)
-        session.task?.incrementReturn() // working on it again = coming back, which counts
-        try? modelContext.save()
-        appState.activeFocusSession = nil
-        companion.reactToFocusEnd()
-        summary = session
+    /// Same end path as the menu bar's End.
+    private func endSession() {
+        summary = FocusSessions.end(context: modelContext, appState: appState, companion: companion)
     }
 }
