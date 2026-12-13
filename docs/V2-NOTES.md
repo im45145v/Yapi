@@ -458,8 +458,9 @@ Ten evidence-based features, framed as helpful habits (not medical treatment):
 4. **Body doubling**: focus session where the pet works beside you, with
    optional start intention and end check-in.
 5. **CBT thought check**: procrastination prompt (worry, kinder version,
-   smallest step). Kept on this Mac and in exports, not shown in Journal yet;
-   the smallest step becomes the task's tiny next step.
+   smallest step). Kept on this Mac and in exports, and shown read-only under
+   "Thought checks" in Journal (see the dated section below); the smallest
+   step becomes the task's tiny next step.
 6. **Flexible pomodoro**: 10/15/25 min; at end offer "keep going" (hyperfocus
    friendly) or "take a break".
 7. **Habit stacking** (Tiny Habits): habits can have "After I ___" anchor.
@@ -1562,3 +1563,16 @@ today rather than a calendar date.
   compares a morning and an evening of the same day.
 - This file's list of stubs and the thought check note now match the code.
 - Mac check: MAC-CHECKS.md section 13, last VoiceOver line (habit anchor).
+
+## 13 Dec 2026: thought checks show in Journal (branch yapi-v2-journal-thought-checks)
+
+- A saved thought check was never shown anywhere. Journal's Notes tab now has a
+  quiet "Thought checks" section under the notes: newest first, at most 30, no
+  counts. Each row shows when, the task it was about, the worry, the kinder
+  version and the smallest step; empty parts are left out. The section is
+  hidden when there are none, and the toolbar search filters it with the notes.
+- Read-only. Right click > Delete thought check removes one, the same way a
+  journal note is deleted (`modelContext.delete`, then save; nothing holds the
+  model afterwards). VoiceOver reads each row as one element, with Delete
+  thought check in its actions.
+- Mac check: MAC-CHECKS.md section 2, the thought checks line.
