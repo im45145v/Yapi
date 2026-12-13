@@ -685,3 +685,35 @@ Check on a Mac:
    15 minutes, relaunch: no running session; Patterns counts the planned time.
 7. Open the flexible timer sheet, start, quit the app: on relaunch that
    PomodoroSession has an end time.
+
+## Draining bar and free gaps on the day timeline (13 Dec 2026, branch yapi-v2-timeline-drain)
+
+Written without a Swift toolchain; the CI build is the first compile.
+
+- The block that is on now shows a thin bar under its title that shrinks as
+  the block runs (soft periwinkle on a faint track, never red). The "25m
+  left" digits stay beside the chips, now in secondary grey instead of the
+  accent colour. The bar does not animate when Reduce Motion is on, and
+  VoiceOver reads it as "Time left in this block, 25m left".
+- Under the Now line, one quiet line about free time, today only: "Free
+  until 3:30 PM" when nothing is on and a block comes later, or "Free from
+  2:00 PM to 3:30 PM" (or "Free from 4:00 PM") for the next stretch while a
+  block is on. Gaps under 15 minutes are ignored. Timed tasks, timed habits
+  and timed calendar events count as busy; overlapping ones are merged.
+  Nothing shows when the rest of the day is already free.
+- Past timed habits on the river now fade like past tasks (they did not
+  before). Past tasks were already faded; nothing turns red.
+- Two-step reminders were already in place (`NotificationService`: a quiet
+  heads-up 10 minutes before, then a go-now at the start), so nothing was
+  added there.
+- Pure rules in `Core/Timeline/TimelineMath.swift` (phase, fractions,
+  minutes left, free gaps), checked in LogicChecks.
+
+What to check on a Mac:
+- Today with a block running: the bar sits under the title, is about as
+  full as the time left, and shrinks over a few minutes (the view refreshes
+  every 30 seconds). With Reduce Motion on it steps without easing.
+- The free-time line reads right before, during and between blocks, and is
+  absent when nothing timed is left today. Times use the Mac's 12 or 24 hour
+  setting.
+- Past habits and tasks look faded, not alarming, in light and dark mode.
