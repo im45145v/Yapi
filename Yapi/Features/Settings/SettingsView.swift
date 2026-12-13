@@ -55,6 +55,7 @@ struct SettingsView: View {
             GentleRemindersSettingsSection()
 
             FirstThingSettingsSection()
+            CueNudgeSettingsSection()
 
             Section(Copy.settingsVoice) {
                 Picker(Copy.settingsVoiceLanguage, selection: $captureLanguage) {
@@ -621,6 +622,23 @@ struct BackupImportSheet: View {
         GridRow {
             Text(label).font(DesignTokens.Typography.callout)
             Text("\(n)").font(DesignTokens.Typography.callout).monospacedDigit()
+        }
+    }
+}
+
+/// When / I'll plans that fire on their cue: "When I open Xcode" nudges
+/// once when Xcode comes to the front. Off by default.
+struct CueNudgeSettingsSection: View {
+    @AppStorage(CueWatcher.enabledKey) private var nudgeOnAppOpen = false
+
+    var body: some View {
+        Section(Copy.cueNudgeTitle) {
+            Toggle(Copy.cueNudgeToggle, isOn: $nudgeOnAppOpen)
+                .onChange(of: nudgeOnAppOpen) { _, _ in CueWatcher.shared.syncWithSetting() }
+            Text(Copy.cueNudgeNote)
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

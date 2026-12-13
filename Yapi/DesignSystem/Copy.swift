@@ -660,6 +660,12 @@ extension Copy {
     static let gentleRemindersQuietLabel = "Quiet hours"
     static let gentleRemindersTo = "to"
     static let gentleRemindersNote = "Off by default. Reminders only come for tasks where you turned on Remind me, worded as the next action. With this on, Yapi skips quiet hours and stops after a few in a day."
+
+    // App cues for When / I'll plans
+    static let cueNudgeTitle = "When and I'll plans"
+    static let cueNudgeToggle = "Nudge me when I open the app in my plan"
+    static let cueNudgeNote = "Off by default. If a plan says When I open Xcode, the first time Xcode comes to the front that day you get one quiet notification with your I'll step. Never in quiet hours. Yapi only notices which app is in front, on this Mac, and uses the notifications you already allowed."
+    static let cueNudgeFallbackBody = "This is the moment you picked."
     
     // Weekly review
     static let weeklyReviewTitle = "This week"
