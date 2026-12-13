@@ -15,11 +15,11 @@ struct CaptureShortcutSettingsRow: View {
                         .foregroundStyle(DesignTokens.Colors.accent)
                     Button(Copy.cancel) { recorder.cancel() }
                 } else {
-                    Text(recorder.current.display)
+                    Text(recorder.current?.display ?? Copy.settingsCaptureShortcutNone)
                         .foregroundStyle(DesignTokens.Colors.textSecondary)
                     Button(Copy.settingsCaptureShortcutChange) { recorder.start() }
                     Button(Copy.settingsCaptureShortcutReset) { recorder.reset() }
-                        .disabled(recorder.current == .default)
+                        .disabled(recorder.current == HotkeyShortcut.default)
                 }
             }
             if recorder.isRecording {
@@ -44,19 +44,25 @@ struct CaptureShortcutSettingsRow: View {
 /// (⌘V, ⌥E) are not taken; it keeps listening.
 @MainActor
 final class HotkeyRecorder: ObservableObject {
-    @Published private(set) var current: HotkeyShortcut
+    /// The shortcut that works now; nil when none could be registered.
+    @Published private(set) var current: HotkeyShortcut?
     @Published private(set) var isRecording = false
     @Published private(set) var message: String?
     private var monitor: Any?
     private var resignObserver: NSObjectProtocol?
 
     init() {
-        current = AppDelegate.shared?.currentHotkey ?? HotkeyShortcut.current
+        current = Self.working
     }
 
     func refresh() {
         guard !isRecording else { return }
-        current = AppDelegate.shared?.currentHotkey ?? HotkeyShortcut.current
+        current = Self.working
+    }
+
+    private static var working: HotkeyShortcut? {
+        guard let delegate = AppDelegate.shared else { return HotkeyShortcut.current }
+        return delegate.workingHotkey
     }
 
     func start() {
@@ -115,7 +121,7 @@ final class HotkeyRecorder: ObservableObject {
     private func apply(_ shortcut: HotkeyShortcut) {
         if let delegate = AppDelegate.shared {
             let changed = delegate.changeHotkey(to: shortcut)
-            current = delegate.currentHotkey
+            current = delegate.workingHotkey
             message = changed ? nil : Copy.settingsCaptureShortcutInUse
         } else {
             shortcut.save(to: .standard)

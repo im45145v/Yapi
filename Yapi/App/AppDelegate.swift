@@ -162,8 +162,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Global hotkey (Cmd+Shift+Space unless changed in Settings)
 
-    /// The shortcut that is registered now (or was, while Settings records a new one).
+    /// The shortcut that is registered now (or was, while Settings records a
+    /// new one). When none could be registered, the one to try again.
     private(set) var currentHotkey = HotkeyShortcut.default
+    /// False when no capture shortcut could be registered (the saved one and
+    /// the default both taken at launch, or a re-register failed).
+    private(set) var hotkeyRegistered = true
+
+    /// The shortcut that works now, for the menu and Settings; nil when none does.
+    var workingHotkey: HotkeyShortcut? { hotkeyRegistered ? currentHotkey : nil }
 
     /// Carbon hotkeys need no Accessibility permission and work in the sandbox.
     private func registerGlobalHotkey() {
@@ -178,16 +185,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }, 1, &eventType, selfPointer, &hotKeyHandler)
 
         let saved = HotkeyShortcut.load(from: .standard)
-        // A saved key other apps type with (⌘V, ⌥E) is never registered.
-        if saved.isAcceptable, registerHotkey(saved) == noErr {
-            currentHotkey = saved
-        } else if saved != .default, registerHotkey(.default) == noErr {
-            // The saved one can't be had right now; the default still works.
-            currentHotkey = .default
+        // A saved key other apps type with (⌘V, ⌥E) is never registered. If
+        // the saved one can't be had right now, the default still may.
+        if let working = HotkeyShortcut.pickAtLaunch(saved: saved, register: { self.registerHotkey($0) == noErr }) {
+            currentHotkey = working
+            hotkeyRegistered = true
         } else {
-            currentHotkey = saved
+            // Nothing works: the menu shows no shortcut. Resume tries this again.
+            currentHotkey = saved.isAcceptable ? saved : .default
+            hotkeyRegistered = false
         }
-        // The menu shows what is registered, which after a fallback is not what is saved.
+        // The menu shows what is registered, which after a fallback is not
+        // what is saved, and nothing when none is.
         NotificationCenter.default.post(name: .yapiHotkeyChanged, object: nil)
     }
 
@@ -243,7 +252,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Recording ended without a change.
     func resumeHotkey() {
         guard hotKeyRef == nil else { return }
-        registerHotkey(currentHotkey)
+        setHotkeyRegistered(registerHotkey(currentHotkey) == noErr)
+    }
+
+    private func setHotkeyRegistered(_ registered: Bool) {
+        guard registered != hotkeyRegistered else { return }
+        hotkeyRegistered = registered
+        NotificationCenter.default.post(name: .yapiHotkeyChanged, object: nil)
     }
 
     /// Swaps the capture shortcut. If the new one can't be registered (taken,
@@ -257,11 +272,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         unregisterHotkey()
         if registerHotkey(shortcut) == noErr {
             currentHotkey = shortcut
+            hotkeyRegistered = true
             shortcut.save(to: .standard)
             NotificationCenter.default.post(name: .yapiHotkeyChanged, object: nil)
             return true
         }
-        registerHotkey(old)
+        setHotkeyRegistered(registerHotkey(old) == noErr)
         return false
     }
 

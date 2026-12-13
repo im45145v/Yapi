@@ -333,6 +333,8 @@ enum Copy {
     static let settingsCaptureShortcut = "Capture shortcut"
     static let settingsCaptureShortcutChange = "Change"
     static let settingsCaptureShortcutReset = "Reset"
+    /// No capture shortcut could be registered (both taken).
+    static let settingsCaptureShortcutNone = "None"
     static let settingsCaptureShortcutListening = "Press the new shortcut"
     static let settingsCaptureShortcutListeningHelp = "Hold ⌘, ⌥ or ⌃ with a key. Esc cancels."
     static let settingsCaptureShortcutInUse = "That shortcut is in use. Kept the old one."

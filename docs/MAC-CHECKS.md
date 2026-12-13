@@ -1,6 +1,6 @@
 # Checking v2 on a Mac
 
-PRs #3 to #23 were written without a Mac. CI already compiles the app and runs
+PRs #3 to #25 were written without a Mac. CI already compiles the app and runs
 the logic checks, so this list is only what a person has to see and click.
 Each line is one action, then what should happen, then the PR it comes from.
 Where a later PR changed an earlier one, only the newer behaviour is listed.
@@ -57,6 +57,7 @@ Bundle id: `com.yapi.Yapi`.
 - [ ] With ⌃⌥K set, quit and reopen Yapi: ⌃⌥K still works. (#12)
 - [ ] Reset: the row and the Speak row show ⇧⌘Space and it works from another app. (#12, #19)
 - [ ] On test data: quit Yapi, run `defaults write ~/Library/Containers/com.yapi.Yapi/Data/Library/Preferences/com.yapi.Yapi yapi.hotkey.keyCode -int 9` and the same with `yapi.hotkey.modifiers -int 256` (⌘V), launch: ⌘V still pastes, ⇧⌘Space opens capture, the menu bar shows ⇧⌘Space. (#19)
+- [ ] On test data: give another app ⇧⌘Space as its shortcut, set Yapi's shortcut to ⌘V the same way, launch Yapi: the Speak row shows no shortcut and Settings shows "None". Change to ⌃⌥K: it works and both rows show it. (#25)
 
 ## 4. Menu bar window
 
@@ -90,6 +91,7 @@ Bundle id: `com.yapi.Yapi`.
 - [ ] Guess 30 min, start and stop a session within seconds, tick about 30 minutes after the guess: it records about 30, not 1. (#16)
 - [ ] Tick a task, untick it, work longer, tick again: the second tick records the new time. (#16)
 - [ ] Start "10 min on this" on a task, capture "I finished <task>", then press Undo last capture: the task is open again and the focus line is back with its time left. (#21)
+- [ ] Do that, then press End: the task's "came back" count and the pet's tally each went up by one in all, not two. (#25)
 - [ ] After 3 or more finished tasks of the same kind (same first verb and folder), right-click a new one > Guess how long: "Similar tasks took about N min" with "Use this". Nothing is set until you press it. (#7)
 - [ ] With your older finished tasks, the suggestion is sensible, not hours long. (#7)
 
@@ -132,7 +134,7 @@ Bundle id: `com.yapi.Yapi`.
 
 - [ ] Settings shows "Tomorrow's first thing" with the toggle off. Turning it on shows "Ask from" with 8 PM. (#15)
 - [ ] Set "Ask from" to the current hour, open the menu bar with nothing picked: the row sits below the card, folded to "Pick tomorrow's first thing" and "Not now". Click the title: up to three open tasks. (#23)
-- [ ] While the row is up, today's first thing line is not shown in the card. (#23)
+- [ ] With today's first thing picked and the row up: the First thing line still shows in the card, once, and is not in Any time or Next as well. (#25)
 - [ ] "Not now" hides the row for the rest of the evening, also after reopening the menu bar. (#15)
 - [ ] Start a focus session in the evening: the row hides, and comes back after End. (#23)
 - [ ] Pick one: the row goes. After midnight the menu bar shows "First thing" with "Tiny step: ..." when set, and Today shows the First thing card at the top, with the task not repeated below. (#15)
@@ -157,6 +159,7 @@ All on test data. Export with Settings > Move to a new Mac > Export backup, impo
 
 - [ ] Start a focus session, then import a backup with Replace: no crash, no focus line. (#16)
 - [ ] Open the flexible timer sheet and let it run, then import with Replace: no crash, the sheet closes. (#21)
+- [ ] Capture something, then import with Replace: "Undo last capture" is gone from the menu bar. (#25)
 - [ ] Export with app cues on, turn cues off, import with Replace: cues fire without a relaunch. (#19)
 - [ ] Export with ⌃⌥K as the shortcut, Reset it, import with Replace: ⌃⌥K works without a relaunch. (#12)
 - [ ] If you have a backup file from before v2, import it with Merge: it imports, and folders keep their names, colours and words. (#3)
@@ -177,4 +180,5 @@ All on test data. Export with Settings > Move to a new Mac > Export backup, impo
 
 - [ ] On test data: with a focus session running, a pet tally showing and some learned folder words, Settings > Your data > Delete all data: no crash, the focus line and tally are gone, the pet is calm, Folders shows nothing learned. (#16, #18, #19)
 - [ ] On test data: end a focus session so its summary shows, then Delete all data: no crash, the summary is gone. (#21)
-- [ ] On test data: open the flexible timer sheet and let it run, then Delete all data: no crash, the sheet closes. (#21)
+- [ ] On test data: open the flexible timer sheet and let it run, then Delete all data: no crash, the sheet closes. Wait a minute, then Export everything as JSON: `pomodoroSessions` is empty. (#21, #25)
+- [ ] On test data: capture "I finished <task>" while "10 min on this" runs on it, then Delete all data: "Undo last capture" is gone from the menu bar. (#25)
