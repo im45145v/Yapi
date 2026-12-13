@@ -34,6 +34,13 @@ struct MenuBarContentView: View {
     @AppStorage(CompanionService.enabledKey) private var showPet = true
     @AppStorage(GetReadyLogic.enabledKey) private var getReadyOn = false
     @AppStorage(GetReadyLogic.minutesKey) private var getReadyMinutes = GetReadyLogic.defaultMinutes
+    // Read here so the menu shows a changed capture shortcut right away.
+    @AppStorage(HotkeyShortcut.keyCodeKey) private var hotkeyKeyCode = Int(HotkeyShortcut.default.keyCode)
+    @AppStorage(HotkeyShortcut.modifiersKey) private var hotkeyModifiers = Int(HotkeyShortcut.default.modifiers)
+
+    private var hotkeyDisplay: String {
+        HotkeyShortcut.decode(keyCode: UInt32(exactly: hotkeyKeyCode), modifiers: UInt32(exactly: hotkeyModifiers)).display
+    }
 
     @Query(filter: #Predicate<TaskItem> { !$0.completed && !$0.isResting },
            sort: \TaskItem.scheduledTime)
@@ -151,7 +158,7 @@ struct MenuBarContentView: View {
             }
 
             VStack(spacing: 0) {
-                MenuRow(title: Copy.menuBarSpeak, icon: "waveform", shortcut: Copy.hotkeyDisplay) {
+                MenuRow(title: Copy.menuBarSpeak, icon: "waveform", shortcut: hotkeyDisplay) {
                     capture(listening: true)
                 }
                 MenuRow(title: Copy.menuBarType, icon: "keyboard") {
