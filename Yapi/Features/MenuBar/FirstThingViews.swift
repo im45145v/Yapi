@@ -3,22 +3,37 @@ import SwiftData
 
 /// The quiet evening row in the menu bar window: up to three open tasks to
 /// pick as tomorrow's first thing, and "Not now". Shows only after the
-/// evening hour set in Settings, and only when he turned it on.
+/// evening hour set in Settings, and only when he turned it on. Folded to
+/// its title line, so it names no task until he clicks the title.
 struct FirstThingEveningRow: View {
     let suggestions: [TaskItem]
     let onPick: (TaskItem) -> Void
     let onNotNow: () -> Void
+    @State private var expanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                Image(systemName: "moon.stars")
-                    .font(.system(size: 10))
-                    .foregroundStyle(DesignTokens.Colors.accent)
-                Text(Copy.firstThingEveningTitle)
-                    .font(DesignTokens.Typography.captionBold)
-                    .foregroundStyle(DesignTokens.Colors.textSecondary)
-                    .lineLimit(1)
+                Button {
+                    withAnimation(DesignTokens.Animation.gentle) { expanded.toggle() }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "moon.stars")
+                            .font(.system(size: 10))
+                            .foregroundStyle(DesignTokens.Colors.accent)
+                            .accessibilityHidden(true)
+                        Text(Copy.firstThingEveningTitle)
+                            .font(DesignTokens.Typography.captionBold)
+                            .foregroundStyle(DesignTokens.Colors.textSecondary)
+                            .lineLimit(1)
+                        Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundStyle(DesignTokens.Colors.textTertiary)
+                            .accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
                 Spacer(minLength: 4)
                 Button(Copy.firstThingNotNow, action: onNotNow)
                     .buttonStyle(.plain)
@@ -26,9 +41,12 @@ struct FirstThingEveningRow: View {
                     .foregroundStyle(DesignTokens.Colors.textTertiary)
             }
             .help(Copy.firstThingEveningHelp)
-            .padding(.bottom, 2)
-            ForEach(suggestions) { task in
-                FirstThingChoiceRow(task: task) { onPick(task) }
+            .padding(.bottom, expanded ? 2 : 0)
+            if expanded {
+                ForEach(suggestions) { task in
+                    FirstThingChoiceRow(task: task) { onPick(task) }
+                }
+                .transition(.opacity)
             }
         }
         .padding(8)

@@ -70,8 +70,13 @@ enum GetReadyLogic {
     /// True when the get-ready line goes above Next: its moment comes first.
     /// With no Next it sits where Next would. A tie keeps the task first.
     static func goesBeforeNext(_ anchor: Anchor, nextStart: Date?) -> Bool {
+        goesBeforeNext(target: anchor.target, nextStart: nextStart)
+    }
+
+    /// The same rule from the anchor's target alone (MenuBarLines uses it).
+    static func goesBeforeNext(target: Date, nextStart: Date?) -> Bool {
         guard let nextStart else { return true }
-        return anchor.target < nextStart
+        return target < nextStart
     }
 
     /// The one line shown. Never "0m": under a minute uses calmer words.
