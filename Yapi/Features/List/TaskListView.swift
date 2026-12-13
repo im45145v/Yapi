@@ -108,12 +108,22 @@ struct TaskListView: View {
                     ForEach(folders) { f in
                         Button(f.name) { folder = f.name }
                     }
+                    Divider()
+                    SettingsLink {
+                        Text(Copy.foldersEditInSettings)
+                    }
                 } label: {
                     Label(folder ?? Copy.listAllFolders, systemImage: "folder")
                         .font(DesignTokens.Typography.callout)
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
+                .onChange(of: folders.map(\.name)) { _, names in
+                    // A renamed or removed folder: show everything again.
+                    if let current = folder, !names.contains(where: { $0.caseInsensitiveCompare(current) == .orderedSame }) {
+                        folder = nil
+                    }
+                }
 
                 TextField(Copy.listSearch, text: $search)
                     .textFieldStyle(.roundedBorder)

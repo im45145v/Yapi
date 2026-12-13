@@ -103,6 +103,8 @@ struct SettingsView: View {
                 }
             }
 
+            FoldersSettingsSection()
+
             MacCalendarSettingsSection()
 
             ComposioSettingsSection()

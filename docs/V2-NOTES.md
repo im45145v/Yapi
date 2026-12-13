@@ -529,6 +529,53 @@ Written without a Swift toolchain; see the PR for what the CI build checked.
 - Pure rules in `Core/Calendar/CalendarEventLayout.swift`, checked in
   LogicChecks. Settings toggle now says "in Today and Calendar".
 
+## Your own folders (13 Dec 2026, branch yapi-v2-folders). NOT Mac-compiled yet
+
+Written on a Linux box with no Swift toolchain (the download site is blocked
+there), so **nothing in this change has been compiled or run**, not even
+`swiftc -parse` or `LogicChecks`. New checks were added to `LogicChecks` for
+the pure logic; run `LogicChecks/run.sh` on the Mac first.
+
+- **Settings > Folders**: every folder in order with its icon, colour and how
+  many words point to it. Move up / down, Edit, New folder (12 at most,
+  Inbox included). Inbox is always last, can't be renamed or removed, and has
+  no words; its colour and icon can change.
+- **Folder editor sheet**: name, a soft colour palette (no red), an icon grid,
+  "Words that point here" (comma separated, whole words, lowercased, no
+  duplicates), a note when a word is also used by another folder, and
+  "Try a note": type a sample and see which folder it would go to with the
+  words as they are in the sheet.
+- **Rename**: every task (`inferredFolder`) and habit (`folderName`) with the
+  old name moves to the new name.
+- **Remove**: asks first ("3 tasks and 1 habit in it will move to Inbox.
+  Nothing is deleted."). Tasks and habits go to Inbox; nothing is deleted.
+  The removal runs after the sheet has closed, so no view reads a deleted row.
+- **Capture uses them**: `FolderCatalog` is a plain-value copy of the folders,
+  loaded on launch (`FolderStore.prepare`) and after every folder change,
+  backup import and "Delete all". The rule parser classifies with it; folder
+  colours and icons come from it, so his own colours show everywhere.
+- **On-device model**: its folder enum stays the five defaults. Each default
+  folder keeps a `modelKey` ("work", "friends"...) through renames, so the
+  model's "work" lands in "Job" if he renamed it, and is ignored if he removed
+  that folder. A folder he made himself, found by his own words, always beats
+  the model's guess (the model can't know it exists).
+- **SwiftData**: one new attribute, `Folder.modelKey: String? = nil`, so the
+  store migrates lightly. On launch, stored default folders get their key by
+  name (once).
+- **Backup**: folders carry `modelKey` (optional, older files still import).
+  Import never gives two folders the same key.
+- List's folder menu has "Edit folders..." (opens Settings). If the folder
+  being filtered is renamed or removed, the List shows all folders again.
+
+### Needs a Mac compile and click-through
+- Everything above. Most likely compile nits: `FoldersSettingsSection.swift`
+  (long view builders, `confirmationDialog` with a String title, `TextField`
+  with `axis:`), `SettingsLink` inside the List's `Menu`.
+- The `Folder.modelKey` lightweight migration on his existing store.
+- Rename and remove on real data: tasks and habits follow; Today, List,
+  Calendar and the capture bar's folder chip show the new name and colour.
+- A capture right after adding a folder lands in it by its words.
+
 ## Draining bar and free gaps on the day timeline (13 Dec 2026, branch yapi-v2-timeline-drain)
 
 Written without a Swift toolchain; the CI build is the first compile.
