@@ -1422,3 +1422,9 @@ Check on a Mac:
   goes, nothing else changes.
 - Same with a habit: capture "skip <habit> today", delete the habit in
   Habits, press "Undo last capture": no crash.
+
+## More agents, skills and merge scripts (13 Dec 2026, branch yapi-v2-agent-kit-2)
+
+- Two read-only reviewer agents written from today's reviews: `integration-reviewer` (bugs between features after a batch of merges; it found 11 real issues across two rounds) and `runtime-safety-reviewer` (crashes CI cannot see).
+- Skills: `swiftdata-safety` (rules learned from those bugs) and `merge-train` (serial merges into yapi-v2).
+- `scripts/agent/`: the scripts used to update and merge PRs 14 to 26 today. No app code changed.
