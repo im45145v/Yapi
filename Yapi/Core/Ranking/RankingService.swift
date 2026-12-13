@@ -2,54 +2,54 @@ import Foundation
 import SwiftData
 
 /// Ranking for return-after-absence and the menu bar.
-/// Order of care: real deadlines → people waiting → recently touched.
+/// Order of care: real deadlines, then people waiting, then recently touched
+/// (the scoring itself lives in ReturnLogic so it can be checked without SwiftData).
 /// NO overdue counts, NO red, NO guilt.
 final class RankingService {
 
-    /// Top tasks to show after a gap (2+ days). Never more than 3.
-    func getTopTasksForReturn(from context: ModelContext, maxTasks: Int = 3, now: Date = Date()) throws -> [TaskItem] {
+    /// Top tasks to show after a gap (2+ calendar days). Never more than 3.
+    func getTopTasksForReturn(from context: ModelContext, maxTasks: Int = ReturnLogic.maxReturnTasks, now: Date = Date()) throws -> [TaskItem] {
         let descriptor = FetchDescriptor<TaskItem>(
             predicate: #Predicate { !$0.completed && !$0.isResting }
         )
         let tasks = try context.fetch(descriptor)
-        return Array(
-            tasks
-                .map { ($0, score($0, now: now)) }
-                .sorted { $0.1 > $1.1 }
-                .prefix(maxTasks)
-                .map { $0.0 }
+        var byID: [UUID: TaskItem] = [:]
+        for task in tasks where byID[task.id] == nil { byID[task.id] = task }
+        let best = ReturnLogic.top(tasks.map { candidate(for: $0, now: now) }, max: maxTasks)
+        return best.compactMap { byID[$0.id] }
+    }
+
+    /// The plain values the ranking reads from a task (see ReturnLogic).
+    func candidate(for task: TaskItem, now: Date = Date(), calendar: Calendar = .current) -> ReturnCandidate {
+        ReturnCandidate(
+            id: task.id,
+            day: task.day,
+            hasPeople: !task.people.isEmpty,
+            lastTouchedAt: task.lastTouchedAt,
+            returnCount: task.returnCount,
+            createdAt: task.createdAt,
+            now: now,
+            calendar: calendar
         )
     }
 
     func score(_ task: TaskItem, now: Date = Date()) -> Double {
-        var score = 0.0
-        if let day = task.day {
-            let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: now), to: day).day ?? 0
-            switch days {
-            case ...0: score += 100 // today, or a day that slipped by (never labelled "overdue")
-            case 1: score += 80
-            case 2...3: score += 60
-            case 4...7: score += 40
-            default: score += 10
-            }
-        }
-        if !task.people.isEmpty { score += 50 } // someone is waiting
-        let daysSinceTouched = Calendar.current.dateComponents([.day], from: task.lastTouchedAt, to: now).day ?? 0
-        score += max(0, 30 - Double(daysSinceTouched))
-        score += min(Double(task.returnCount) * 5, 20) // coming back counts
-        return score
+        candidate(for: task, now: now).score
     }
 
     /// Undated tasks untouched for 2+ weeks quietly rest instead of piling up.
-    func autoRestStaleTasks(in context: ModelContext, threshold: TimeInterval = 14 * 24 * 60 * 60) throws {
+    /// Nothing is deleted. Runs at launch and on the first visit of each day.
+    func autoRestStaleTasks(in context: ModelContext, threshold: TimeInterval = ReturnLogic.staleThreshold, now: Date = Date()) throws {
         let descriptor = FetchDescriptor<TaskItem>(
             predicate: #Predicate { !$0.completed && !$0.isResting && $0.scheduledDate == nil && $0.scheduledTime == nil }
         )
-        let now = Date()
-        for task in try context.fetch(descriptor) where now.timeIntervalSince(task.lastTouchedAt) > threshold {
+        var changed = false
+        for task in try context.fetch(descriptor)
+        where ReturnLogic.shouldRest(lastTouched: task.lastTouchedAt, isDated: task.hasDeadline, now: now, threshold: threshold) {
             task.isResting = true
+            changed = true
         }
-        try context.save()
+        if changed { try context.save() }
     }
 
     /// The task happening right now, if any.

@@ -41,7 +41,7 @@ struct MainView: View {
                 detail
             }
         }
-        .onAppear { appState.markAppOpened() }
+        .onAppear { appState.noteEngagement() }
         .sheet(isPresented: $appState.creatingHabit) {
             HabitEditorSheet(habit: nil)
         }
