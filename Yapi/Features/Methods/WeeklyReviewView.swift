@@ -74,9 +74,11 @@ struct WeeklyReviewView: View {
                 HStack {
                     Button(Copy.weeklyReviewSkip) { dismiss() }
                         .buttonStyle(SoftButtonStyle())
+                        .keyboardShortcut(.cancelAction)
                     Spacer()
                     Button(Copy.weeklyReviewSave) { save(data) }
                         .buttonStyle(PrimaryButtonStyle())
+                        .keyboardShortcut(.defaultAction)
                         .disabled(cleaned.isEmpty)
                 }
             }

@@ -109,6 +109,7 @@ struct HabitTrackerRow: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(habit.isPaused ? DesignTokens.Colors.textTertiary : DesignTokens.Colors.success)
                 .frame(width: 16)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(habit.title)
                     .font(DesignTokens.Typography.body)
@@ -124,6 +125,7 @@ struct HabitTrackerRow: View {
                 Image(systemName: "bell")
                     .font(.system(size: 10))
                     .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    .accessibilityLabel(Copy.a11yReminderOn)
             }
             strip
         }
@@ -136,6 +138,9 @@ struct HabitTrackerRow: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { editing = true }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { editing = true }
         .help(habit.rawInput.isEmpty ? String(format: Copy.habitTimesDone, habit.doneCount) : String(format: Copy.habitFromWords, habit.rawInput))
         .modifier(HabitMenu(habit: habit, editing: $editing, day: now))
         .sheet(isPresented: $editing) { HabitEditorSheet(habit: habit) }

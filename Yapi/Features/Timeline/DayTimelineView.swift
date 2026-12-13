@@ -247,8 +247,10 @@ struct DayTimelineView: View {
             HStack(spacing: 2) {
                 Button { step(day, by: -1) } label: { Image(systemName: "chevron.left") }
                     .help(Copy.calendarPrev)
+                    .accessibilityLabel(Copy.a11yPreviousDay)
                 Button { step(day, by: 1) } label: { Image(systemName: "chevron.right") }
                     .help(Copy.calendarNext)
+                    .accessibilityLabel(Copy.a11yNextDay)
             }
             .buttonStyle(.borderless)
             if !isToday {
@@ -316,6 +318,7 @@ struct DayTimelineView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(DesignTokens.Colors.success)
+                        .accessibilityHidden(true)
                     Text(task.title)
                         .font(DesignTokens.Typography.callout)
                         .foregroundStyle(DesignTokens.Colors.textSecondary)
@@ -376,6 +379,7 @@ struct TimelineTaskRow: View {
                 Text(task.title)
                     .font(DesignTokens.Typography.body)
                     .foregroundStyle(isPast ? DesignTokens.Colors.textSecondary : DesignTokens.Colors.textPrimary)
+                    .accessibilityValue(isNow ? Copy.a11yHappeningNow : (isPast ? Copy.a11yEarlier : ""))
                 if let caption = task.methodsCaption {
                     Text(caption)
                         .font(DesignTokens.Typography.caption)
@@ -394,6 +398,7 @@ struct TimelineTaskRow: View {
                         Text(String(format: Copy.menuBarLeft, Format.minutes(end.timeIntervalSince(now))))
                             .font(DesignTokens.Typography.caption)
                             .foregroundStyle(DesignTokens.Colors.textSecondary)
+                            .accessibilityLabel(String(format: Copy.menuBarLeft, Format.spokenMinutes(end.timeIntervalSince(now))))
                     } else if !isPast, let start = task.scheduledTime {
                         Text(Format.relative(to: start, now: now))
                             .font(DesignTokens.Typography.caption)
@@ -425,6 +430,7 @@ struct TimelineTaskRow: View {
             }
             .buttonStyle(.plain)
             .help(Copy.taskComplete)
+            .accessibilityLabel(Copy.taskComplete)
         }
         .padding(12)
         .background(
@@ -533,6 +539,7 @@ struct TaskPebble: View {
             }
             .buttonStyle(.plain)
             .help(Copy.taskComplete)
+            .accessibilityLabel(Copy.taskComplete)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
@@ -662,6 +669,7 @@ struct MacCalendarSection: View {
                             Text(event.title)
                                 .font(DesignTokens.Typography.callout)
                                 .lineLimit(1)
+                                .accessibilityValue(current ? Copy.a11yHappeningNow : (past ? Copy.a11yEarlier : ""))
                             if !event.isAllDay {
                                 Text(String(format: Copy.macCalendarRange, Format.time(event.start), Format.time(event.end), event.calendarName))
                                     .font(DesignTokens.Typography.caption)

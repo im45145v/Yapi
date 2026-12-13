@@ -74,6 +74,7 @@ struct ChipView: View {
         HStack(spacing: compact ? 3 : 5) {
             Image(systemName: icon)
                 .font(.system(size: compact ? 8 : 10, weight: .semibold))
+                .accessibilityHidden(true)
             Text(text)
                 .font(compact ? .system(size: 10.5, weight: .medium, design: .rounded) : DesignTokens.Typography.captionBold)
                 .lineLimit(1)
@@ -127,6 +128,7 @@ struct CalmEmptyState: View {
             Image(systemName: icon)
                 .font(.system(size: 34, weight: .light))
                 .foregroundStyle(DesignTokens.Colors.accentGradient)
+                .accessibilityHidden(true)
             Text(title)
                 .font(DesignTokens.Typography.bodyBold)
                 .foregroundStyle(DesignTokens.Colors.textPrimary)
