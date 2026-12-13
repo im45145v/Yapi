@@ -4,9 +4,29 @@ A calm, ADHD-friendly planner for macOS, built with Swift, SwiftUI and SwiftData
 It lives in the menu bar, captures a messy thought in two seconds, and keeps
 everything on your Mac.
 
-> **Status (v2 branch):** written on Linux and never compiled yet. The first
-> real build happens in Xcode on a Mac. Pure logic (parsing rules, the parse
-> merge, usage insights) is checked with `LogicChecks/run.sh`.
+> **Status (v2 branch):** every pull request into `yapi-v2` is checked by CI:
+> `LogicChecks/run.sh` on Linux and macOS, an unsigned Xcode build on macOS 15,
+> and a lint for calm UI copy (`scripts/copy_lint.py`). Behaviour that needs a
+> real Mac (menus, hotkeys, VoiceOver, notifications) is listed under
+> "Check on a Mac" in each PR.
+
+## New in v2
+
+- **Calendar events** from your Mac's calendars show in Week and Month, read only.
+- **Folders** with a soft guess while you type; the guess learns from the folder you move a task to.
+- **Welcome back** after a gap, with at most three things.
+- **Durations** you guess are compared with what a task really took, and later guesses lean on that.
+- **Focus in the menu bar:** a running "10 min on this" shows as the Now line.
+- **Time-left bar** on the current block of the day.
+- **The pet naps** when you are away and says hello when you come back. A done tally only ever goes up.
+- **App cues** (opt in): a "When I open Xcode, I'll write one line" plan sends one quiet notification when that app opens.
+- **Capture shortcut** can be changed in Settings. Shortcuts that apps use for typing are refused.
+- **Tomorrow's first thing** (opt in): pick one task in the evening, it shows first the next day.
+- **Get ready line** (opt in): one quiet countdown to the time to get ready for your next timed event.
+- **VoiceOver, reduce motion and keyboard** support across the day, focus and menu bar.
+
+Notes for each change are in [`docs/V2-NOTES.md`](docs/V2-NOTES.md). Contributors and coding
+agents start with [`CLAUDE.md`](CLAUDE.md).
 
 ## Principles
 
@@ -30,7 +50,7 @@ Models parser; with older Xcode/macOS it still builds and uses the rule parser.
 2. `open Yapi.xcodeproj`
 3. Select the **Yapi** scheme and **My Mac**, then **Product → Build** (⌘B).
 4. If signing complains: target **Yapi → Signing & Capabilities → Team**, pick your personal team (or keep "Sign to Run Locally").
-5. Run (⌘R). Yapi appears in the menu bar (no Dock icon). Press ⌘⇧Space anywhere.
+5. Run (⌘R). Yapi appears in the menu bar (no Dock icon). Press ⌘⇧Space anywhere (you can change it in Settings).
 
 Permissions are asked only when a feature needs them: Microphone + Speech
 Recognition (first time you press the mic), Notifications (Settings → Reminders).
