@@ -100,7 +100,7 @@ struct HabitPebble: View {
         .modifier(HabitMenu(habit: habit, editing: $editing, day: day))
         .sheet(isPresented: $editing) { HabitEditorSheet(habit: habit) }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(habit.title), \(habit.schedule)\(done ? ", " + Copy.habitDoneToday : "")")
+        .accessibilityLabel("\(habit.title), \(habit.schedule)\(done ? ", " + Copy.habitDoneToday : (resting ? ", " + Copy.habitSkippedToday : ""))")
     }
 }
 
@@ -127,10 +127,12 @@ struct HabitRiverRow: View {
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(DesignTokens.Colors.success)
                 .frame(width: 4)
+                .accessibilityLabel(Copy.a11yHabit)
             VStack(alignment: .leading, spacing: 2) {
                 Text(habit.title)
                     .font(DesignTokens.Typography.body)
                     .foregroundStyle(done ? DesignTokens.Colors.textSecondary : DesignTokens.Colors.textPrimary)
+                    .accessibilityValue(done ? Copy.habitDoneToday : "")
                 Text(resting ? Copy.habitSkippedToday : habit.scheduleLine)
                     .font(DesignTokens.Typography.caption)
                     .foregroundStyle(DesignTokens.Colors.textTertiary)
@@ -146,6 +148,7 @@ struct HabitRiverRow: View {
             .buttonStyle(.plain)
             .disabled(Calendar.current.startOfDay(for: day) > Calendar.current.startOfDay(for: Date()))
             .help(done ? Copy.habitUndoDone : Copy.habitMarkDone)
+            .accessibilityLabel(done ? Copy.habitUndoDone : Copy.habitMarkDone)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
@@ -193,6 +196,7 @@ struct HabitListCard: View {
                             Image(systemName: "repeat")
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(DesignTokens.Colors.success)
+                                .accessibilityHidden(true)
                             Text(habit.title)
                                 .font(DesignTokens.Typography.callout)
                                 .foregroundStyle(habit.isPaused ? DesignTokens.Colors.textTertiary : DesignTokens.Colors.textPrimary)
@@ -201,6 +205,7 @@ struct HabitListCard: View {
                                 Image(systemName: "bell")
                                     .font(.system(size: 10))
                                     .foregroundStyle(DesignTokens.Colors.textTertiary)
+                                    .accessibilityLabel(Copy.a11yReminderOn)
                             }
                             Text(habit.isPaused ? Copy.habitPaused : habit.scheduleLine)
                                 .font(DesignTokens.Typography.caption)
@@ -303,6 +308,7 @@ struct HabitEditorSheet: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(Copy.weekdayPlural[d - 1])
+                        .accessibilityAddTraits(on ? AccessibilityTraits.isSelected : [])
                     }
                 }
             case .interval:

@@ -212,6 +212,7 @@ struct InsightsView: View {
                     Image(systemName: icon(for: obs.kind))
                         .foregroundStyle(DesignTokens.Colors.accent)
                         .frame(width: 20)
+                        .accessibilityHidden(true)
                     Text(obs.text)
                         .font(DesignTokens.Typography.body)
                         .fixedSize(horizontal: false, vertical: true)
@@ -269,6 +270,9 @@ struct InsightsView: View {
                     }
                     .frame(height: 5)
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(app.appName)
+                .accessibilityValue(Format.spokenMinutes(app.duration))
                 .contextMenu {
                     Button(String(format: Copy.insightsExcludeApp, app.appName)) {
                         tracker.exclude(bundleID: app.bundleID)

@@ -238,6 +238,7 @@ struct ListTaskRow: View {
             }
             .buttonStyle(.plain)
             .help(task.completed ? Copy.listReopen : Copy.taskComplete)
+            .accessibilityLabel(task.completed ? Copy.listReopen : Copy.taskComplete)
 
             Circle()
                 .fill(DesignTokens.Colors.folder(task.inferredFolder))
@@ -249,6 +250,7 @@ struct ListTaskRow: View {
                     .foregroundStyle(task.completed ? DesignTokens.Colors.textSecondary : DesignTokens.Colors.textPrimary)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .accessibilityValue(task.completed ? Copy.a11yDone : "")
                 if !task.completed, let caption = task.methodsCaption {
                     Text(caption)
                         .font(DesignTokens.Typography.caption)
@@ -271,6 +273,7 @@ struct ListTaskRow: View {
                 Image(systemName: "bell")
                     .font(.system(size: 10))
                     .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    .accessibilityLabel(Copy.a11yReminderOn)
             }
             if let when = Format.when(day: task.scheduledDate, time: task.scheduledTime, now: now) {
                 Text(when)

@@ -738,3 +738,29 @@ extension Copy {
     static let backupMerged = "Merged. Added %d tasks and %d habits."
     static let backupReplaced = "Replaced. The earlier copy is saved as %@."
 }
+
+// MARK: - Accessibility
+// Read by VoiceOver only, never drawn. Same tone rules as everything above.
+extension Copy {
+    static let a11yTimeLeft = "Time left"
+    static let a11yLessThanMinute = "Less than a minute"
+    static let a11yOneMinute = "1 minute"
+    static let a11yMinutes = "%d minutes"
+    static let a11yOneHour = "1 hour"
+    static let a11yHours = "%d hours"
+    static let a11yPreviousDay = "Previous day"
+    static let a11yNextDay = "Next day"
+    static let a11yHappeningNow = "Happening now"
+    static let a11yEarlier = "Earlier"
+    static let a11yDone = "Done"
+    static let a11yHabit = "Habit"
+    static let a11yCalendarEvent = "Calendar event"
+    static let a11yTask = "Task"
+    static let a11yReminderOn = "Reminder on"
+    static let a11yBackTenSeconds = "Back 10 seconds"
+    static let a11yPlaybackPosition = "Playback position"
+    static let a11yEventStart = "Starts"
+    static let a11yEventLength = "Length"
+    static let a11yMoodOfFive = "%d of 5"
+    static let a11yColourNumber = "Colour %d"
+}

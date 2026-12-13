@@ -143,7 +143,9 @@ struct FocusView: View {
                 }
             }
             .frame(width: 220, height: 220)
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Copy.a11yTimeLeft)
+            .accessibilityValue(Format.spokenMinutes(remaining))
 
             HStack(spacing: DesignTokens.Spacing.md) {
                 Button(Copy.focusAddFive) {

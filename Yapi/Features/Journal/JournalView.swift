@@ -185,6 +185,7 @@ struct JournalEntryRow: View {
             if isThis {
                 Button { player.skip(by: -10) } label: { Image(systemName: "gobackward.10") }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(Copy.a11yBackTenSeconds)
                     .foregroundStyle(DesignTokens.Colors.textSecondary)
                 Slider(value: Binding(
                     get: { player.progress },
@@ -192,6 +193,7 @@ struct JournalEntryRow: View {
                 ))
                 .controlSize(.small)
                 .tint(DesignTokens.Colors.accent)
+                .accessibilityLabel(Copy.a11yPlaybackPosition)
                 Text("\(Format.clock(player.currentTime)) / \(Format.clock(player.duration))")
                     .font(DesignTokens.Typography.caption.monospacedDigit())
                     .foregroundStyle(DesignTokens.Colors.textSecondary)
@@ -227,11 +229,12 @@ struct JournalRecorderView: View {
                 Circle()
                     .fill(DesignTokens.Colors.recording.opacity(speech.isRecording ? 0.15 : 0.06))
                     .frame(width: 140, height: 140)
-                    .scaleEffect(1 + CGFloat(speech.level) * 0.3)
+                    .scaleEffect(DesignTokens.Animation.reduceMotion ? 1 : 1 + CGFloat(speech.level) * 0.3)
                     .animation(DesignTokens.Animation.easeOut(0.15), value: speech.level)
                 Image(systemName: speech.isRecording ? "waveform" : "mic.fill")
                     .font(.system(size: 40, weight: .light))
                     .foregroundStyle(DesignTokens.Colors.recording)
+                    .accessibilityHidden(true)
             }
 
             TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -258,6 +261,7 @@ struct JournalRecorderView: View {
             HStack(spacing: DesignTokens.Spacing.md) {
                 Button(Copy.journalCancel) { cancel() }
                     .buttonStyle(SoftButtonStyle(tint: DesignTokens.Colors.textSecondary))
+                    .keyboardShortcut(.cancelAction)
                 Button(speech.isRecording ? Copy.journalStop : Copy.journalRecord) { toggle() }
                     .buttonStyle(PrimaryButtonStyle())
                     .keyboardShortcut(.defaultAction)
