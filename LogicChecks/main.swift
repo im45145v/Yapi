@@ -883,5 +883,47 @@ do {
     check(Copy.captureHotkeyHintFormat.components(separatedBy: "%@").count == 2, "hotkey: hint has one place for the shortcut")
 }
 
+// Fixes from a review of today's merges (fx)
+// Week grid: a block ending at or after midnight needs the 11 PM row.
+var fxCal = Calendar(identifier: .gregorian)
+fxCal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+let fxDay = fxCal.date(from: DateComponents(year: 2026, month: 12, day: 14))!
+let fxNextDay = fxCal.date(byAdding: .day, value: 1, to: fxDay)!
+func fxAt(_ h: Int, _ m: Int = 0) -> Date { fxCal.date(bySettingHour: h, minute: m, second: 0, of: fxDay)! }
+check(CalendarEventLayout.hourRows(start: fxAt(23), end: fxNextDay, day: fxDay, calendar: fxCal) == 23...23, "23:00 to midnight needs row 23, not hour 0")
+check(CalendarEventLayout.hourRows(start: fxAt(23, 30), end: fxNextDay.addingTimeInterval(3600), day: fxDay, calendar: fxCal) == 23...23, "late task past midnight needs row 23")
+check(CalendarEventLayout.hourRows(start: fxAt(9), end: fxAt(10, 30), day: fxDay, calendar: fxCal) == 9...10, "same-day block keeps its hours")
+check(CalendarEventLayout.hourRows(start: fxDay, end: fxAt(1), day: fxDay, calendar: fxCal) == 0...1, "block from midnight starts at row 0")
+check(CalendarEventLayout.hourRows(start: fxAt(12), end: fxAt(12), day: fxDay, calendar: fxCal) == 12...12, "zero-length block keeps its hour")
+let fxLateRows = [CalendarEventLayout.hourRows(start: fxAt(23), end: fxNextDay, day: fxDay, calendar: fxCal)]
+check(CalendarEventLayout.visibleHours(fxLateRows) == 7...23, "grid stretches to 11 PM for a block ending at midnight")
+check(CalendarEventLayout.visibleHours([]) == 7...22, "empty week keeps 7 AM to 11 PM")
+check(CalendarEventLayout.visibleHours([5...6, 9...10]) == 5...22, "early block stretches the top")
+check(CalendarEventLayout.visibleHours([0...23]) == 0...23, "never past 0...23")
+
+// Learning: an open focus span never counts past its plan.
+let fxStart = Date(timeIntervalSince1970: 1_800_000_000)
+let fxForgotten = [DurationLearning.FocusSpan(start: fxStart, end: nil, seconds: 0, planned: 10 * 60)]
+check(DurationLearning.focusSeconds(fxForgotten, since: nil, now: fxStart.addingTimeInterval(2 * 3600)) == 10 * 60, "forgotten 10 min session ticked 2 h later counts 10 min")
+check(DurationLearning.focusSeconds(fxForgotten, since: nil, now: fxStart.addingTimeInterval(6 * 60)) == 6 * 60, "open session under its plan counts time so far")
+check(DurationLearning.focusSeconds(fxForgotten, since: nil, now: fxStart.addingTimeInterval(5 * 3600)) == 10 * 60, "open session 5 h later still counts its plan")
+check(DurationLearning.focusSeconds([DurationLearning.FocusSpan(start: fxStart, end: nil, seconds: 0)], since: nil, now: fxStart.addingTimeInterval(5 * 3600)) == 0, "open session with no plan, over 4 h: still skipped")
+
+// Learning: a few seconds of focus don't beat the guess-to-tick time.
+let fxGuess = fxAt(10)
+check(DurationLearning.actualMinutes(guessedAt: fxGuess, completedAt: fxAt(10, 40), focusSeconds: 5, calendar: fxCal) == 40, "5 s of focus: guess-to-tick 40 min wins")
+check(DurationLearning.actualMinutes(guessedAt: fxGuess, completedAt: fxAt(10, 40), focusSeconds: 59, calendar: fxCal) == 40, "59 s of focus: guess-to-tick wins")
+check(DurationLearning.actualMinutes(guessedAt: fxGuess, completedAt: fxAt(10, 40), focusSeconds: 60, calendar: fxCal) == 1, "a full minute of focus wins")
+check(DurationLearning.actualMinutes(guessedAt: nil, completedAt: fxAt(10, 40), focusSeconds: 5, calendar: fxCal) == nil, "5 s of focus, no guess: nothing recorded")
+
+// Launch recovery: after a normal quit, credit only up to the quit.
+let fxPlan: TimeInterval = 25 * 60
+let fxNext = fxStart.addingTimeInterval(10 * 3600)
+check(FocusClock.creditedSeconds(start: fxStart, planned: fxPlan, now: fxNext, quitAt: fxStart.addingTimeInterval(8 * 60)) == 8 * 60, "quit 8 min in, relaunch 10 h later: 8 min")
+check(FocusClock.creditedSeconds(start: fxStart, planned: fxPlan, now: fxNext, quitAt: fxStart.addingTimeInterval(40 * 60)) == fxPlan, "quit after the plan: capped at plan")
+check(FocusClock.creditedSeconds(start: fxStart, planned: fxPlan, now: fxNext, quitAt: fxStart.addingTimeInterval(-60)) == fxPlan, "quit before the session (crash): old rule")
+check(FocusClock.creditedSeconds(start: fxStart, planned: fxPlan, now: fxNext, quitAt: nil) == fxPlan, "no quit time: old rule")
+check(FocusClock.creditedSeconds(start: fxStart, planned: fxPlan, now: fxStart.addingTimeInterval(5 * 60), quitAt: fxStart.addingTimeInterval(20 * 60)) == 5 * 60, "quit time after now (clock change): never past now")
+
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

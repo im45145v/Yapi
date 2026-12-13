@@ -842,3 +842,60 @@ To check on a Mac:
 - `.claude/skills/yapi-feature/SKILL.md` is the end to end recipe for a feature.
 - `scripts/copy_lint.py` checks every string in `Copy.swift` for dashes, exclamation marks, emoji and the banned words listed at the top of that file. A new "Copy rules" job runs it on every PR.
 - No app code changed, so nothing needs checking on a Mac.
+
+## Fixes from a review of today's merges (13 Dec 2026, branch yapi-v2-fixes). NOT Mac-compiled yet
+
+Written without a Swift toolchain; the CI build is the first compile.
+
+- **Delete all and Replace import no longer leave a dangling focus session.**
+  Both delete every FocusSession (Delete all through a second ModelContext,
+  Replace through a batch delete) while `AppState.activeFocusSession` could
+  still point at one that the menu bar reads every 5 seconds. Both now call
+  `FocusSessions.releaseActive()` first, which clears the active session and
+  `focusTaskID` and lets the pet settle. Yapi keeps no timer or notification
+  of its own for a focus session (the views use `TimelineView`), so there
+  is nothing else to stop.
+- **Week grid fits blocks that end at or after midnight.** The grid's last
+  row came from the hour of the block's end, so 23:00 to 00:00 gave hour 0
+  and the grid stopped at 23:00 with the block drawn below it. Now
+  `CalendarEventLayout.hourRows` gives row 23 for anything reaching the next
+  midnight, `visibleHours` combines them (7 AM to 11 PM by default, kept
+  inside 0...23), and a block's height stops at the bottom of its column.
+- **A forgotten session can't inflate a task's real time.** An open focus
+  session is counted for learning only up to its planned length
+  (`FocusSpan.planned`), so "10 min on this" ticked 2 hours later records 10
+  minutes, not 120. Ticking a task while the running session is on it now
+  ends that session (`FocusSessions.endIfFocusing`), credited with
+  min(time passed, plan) like a session closed at launch, so the menu bar
+  stops showing it. `FocusSession.end()` (the End button) is unchanged.
+- **Launch recovery after a normal quit.** `applicationWillTerminate` writes
+  `yapi.focus.quitAt`. At the next launch a session that is closed is
+  credited min(quit - start, plan) when the quit came after its start, else
+  min(now - start, plan) as before (a crash). The key is cleared after
+  recovery. Resuming a session still inside its plan plus 15 minutes is
+  unchanged.
+- **A few seconds of focus no longer beat the guess-to-tick time.** Focus
+  time counts as the real time only from 60 seconds up; below that the
+  existing same-day, under-4-hours wall-clock rule decides.
+- **Reopening a task clears `actualMinutes`**, so ticking it again measures
+  again (complete() only fills it when it is 0).
+- Pure parts checked in LogicChecks (`fx` prefix). No existing check's
+  expectation changed. No new SwiftData fields.
+
+Check on a Mac:
+1. Start "10 min on this" from the menu bar, then Settings, Delete all: no
+   crash, the menu bar goes back to Now / Next with no focus line.
+2. Start a session, then Settings, Backup, import a backup with Replace: no
+   crash, no focus line afterwards.
+3. Week view with a calendar event from 23:00 to 00:00 (and one 23:30 task of
+   an hour): the grid runs to midnight and both blocks sit inside the column.
+4. Guess 20 min on a task, start "10 min on this", leave it 15 minutes or
+   more, tick the task: the focus line disappears from the menu bar and the
+   task records 10 minutes.
+5. Start a 25 minute session, quit Yapi after about 5 minutes, relaunch more
+   than 40 minutes later: the closed session shows about 5 minutes, not 25.
+   Force-quit (crash) instead: it shows 25 as before.
+6. Guess 30 min, start and stop a session within a few seconds, tick the task
+   about 30 minutes after the guess: it records about 30 minutes, not 1.
+7. Tick a task, untick it, work longer, tick again: the second tick records
+   the new time.
