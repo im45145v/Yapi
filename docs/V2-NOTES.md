@@ -1564,18 +1564,6 @@ today rather than a calendar date.
 - This file's list of stubs and the thought check note now match the code.
 - Mac check: MAC-CHECKS.md section 13, last VoiceOver line (habit anchor).
 
-<<<<<<< HEAD
-## 13 Dec 2026: copy check covers screens too (branch yapi-v2-copy-lint-views)
-
-- `scripts/copy_lint.py` used to read only `Copy.swift`, so a word typed
-  straight into a view skipped the tone rules. It now also scans every Swift
-  file under `Yapi/` for literals passed to Text, Button, Label, Toggle,
-  TextField, Section, help, navigationTitle and accessibility label, hint or
-  value. Interpolations are ignored; any letters left mean the text belongs in
-  Copy. Today every screen passes. Planting `Text("Great job! \(mood)")` fails
-  with two problems, as it should.
-- No app code changed, so nothing new to check on a Mac.
-=======
 ## 13 Dec 2026: thought checks show in Journal (branch yapi-v2-journal-thought-checks)
 
 - A saved thought check was never shown anywhere. Journal's Notes tab now has a
@@ -1588,4 +1576,13 @@ today rather than a calendar date.
   model afterwards). VoiceOver reads each row as one element, with Delete
   thought check in its actions.
 - Mac check: MAC-CHECKS.md section 2, the thought checks line.
->>>>>>> origin/yapi-v2
+## 13 Dec 2026: copy check covers screens too (branch yapi-v2-copy-lint-views)
+
+- `scripts/copy_lint.py` used to read only `Copy.swift`, so a word typed
+  straight into a view skipped the tone rules. It now also scans every Swift
+  file under `Yapi/` for literals passed to Text, Button, Label, Toggle,
+  TextField, Section, help, navigationTitle and accessibility label, hint or
+  value. Interpolations are ignored; any letters left mean the text belongs in
+  Copy. Today every screen passes. Planting `Text("Great job! \(mood)")` fails
+  with two problems, as it should.
+- No app code changed, so nothing new to check on a Mac.
