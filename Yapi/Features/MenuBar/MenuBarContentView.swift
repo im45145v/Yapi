@@ -167,8 +167,8 @@ struct MenuBarContentView: View {
                         .foregroundStyle(DesignTokens.Colors.textTertiary)
                 }
                 if showPet {
-                    Text(companion.currentMood.emoji)
-                        .font(.system(size: 14))
+                    PetFace(mood: companion.currentMood, size: 14)
+                        .accessibilityElement(children: .ignore)
                         .help(companion.currentMessage)
                         .accessibilityLabel(companion.currentMessage)
                 }
