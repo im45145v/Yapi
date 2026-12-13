@@ -1428,3 +1428,55 @@ Check on a Mac:
 - Two read-only reviewer agents written from today's reviews: `integration-reviewer` (bugs between features after a batch of merges; it found 11 real issues across two rounds) and `runtime-safety-reviewer` (crashes CI cannot see).
 - Skills: `swiftdata-safety` (rules learned from those bugs) and `merge-train` (serial merges into yapi-v2).
 - `scripts/agent/`: the scripts used to update and merge PRs 14 to 26 today. No app code changed.
+
+## 13 Dec 2026: Today opens on Now, fewer repeats above it (branch yapi-v2-calm-today). NOT Mac-compiled yet
+
+A read-only UX review found that on open, Today stacked the welcome back card,
+the first thing, today's habits and an uncapped calendar list above the
+timeline, with earlier open blocks before the Now line, so what is on now sat
+below the fold. Small changes, no redesign, no data or model changes.
+
+- **Opens on Now.** The scroll view sits in a `ScrollViewReader`; the Now line
+  has an id and is scrolled to the top on appear (no animation) and when he
+  steps back to today (gentle, none with Reduce Motion). Only on today, and
+  not while the welcome back card shows, since the card comes first then.
+- **Calendar below the river.** "From your calendar" (was "From your Mac
+  Calendar"; Google events show there too) now follows the timeline. On today
+  ended events are left out, all-day ones stay, three show and the rest fold
+  under "and N more" (`TodayLogic.listedEvents`). Free gaps still count every
+  event.
+- **"Nothing with a time today"** no longer shows when the calendar has a
+  timed event today.
+- **Welcome back card.** Its tick uses the river's path
+  (`TimelineTaskRow.complete(_:context:companion:)`: cancel reminders, pet
+  reaction, `complete()` learns the time and counts the tally once). Today
+  now ranks the card's tasks from its own open tasks
+  (`RankingService.topTasksForReturn(in:)`) and passes them in, so a tick
+  anywhere in Today takes a task off the card. While the card shows its tasks
+  are left out of Any time, and tasks from earlier days fold into a closed
+  "From earlier days" line with no count (`TodayLogic.anyTimeSections`). The
+  river and List are unchanged.
+- **Pet on return.** `reactToReturn()` shows the greeting ("Oh, you're here.
+  Good to see you.") instead of the cheer, and does not cancel a hello that is
+  already on its way. At most once per return
+  (`CompanionLogic.greetsOnReturn`: not within a nap's length of the last
+  hello, kept in memory only). The card no longer shows its own pet face; the
+  sidebar pet does.
+- **Current block.** The "23m left" digits are hidden from VoiceOver (the bar
+  says it). `SectionHeader` titles and the Now line are headings. The folder
+  chip is left off river rows when the colour bar shows that folder (kept for
+  a folder no longer in his list, which the bar shows in Inbox's colour); the
+  bar names the folder on hover and to VoiceOver. The "Guessed N min" part of
+  the caption is skipped on the river when the length was stated
+  (`TaskItem.captionLine(showingGuess:)`; `methodsCaption` is unchanged for
+  List and pebbles).
+
+LogicChecks: new `td` checks for the event list, the Any time split and the
+return hello. No existing check changed.
+
+Not changed, worth a look: Someday and Upcoming can still list a task that is
+on the welcome back card. Ticking an Any time pebble still does not cancel its
+reminders (it never did).
+
+Check on a Mac: see "5. Day and timeline" in `docs/MAC-CHECKS.md`, the lines
+marked #28.

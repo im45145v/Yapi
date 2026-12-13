@@ -12,10 +12,17 @@ final class RankingService {
         let descriptor = FetchDescriptor<TaskItem>(
             predicate: #Predicate { !$0.completed && !$0.isResting }
         )
-        let tasks = try context.fetch(descriptor)
+        return topTasksForReturn(in: try context.fetch(descriptor), maxTasks: maxTasks, now: now)
+    }
+
+    /// The same ranking over tasks already in hand (Today's open tasks), so
+    /// the welcome back card follows a tick anywhere in Today. Completed and
+    /// resting tasks are left out.
+    func topTasksForReturn(in tasks: [TaskItem], maxTasks: Int = ReturnLogic.maxReturnTasks, now: Date = Date()) -> [TaskItem] {
+        let open = tasks.filter { !$0.completed && !$0.isResting }
         var byID: [UUID: TaskItem] = [:]
-        for task in tasks where byID[task.id] == nil { byID[task.id] = task }
-        let best = ReturnLogic.top(tasks.map { candidate(for: $0, now: now) }, max: maxTasks)
+        for task in open where byID[task.id] == nil { byID[task.id] = task }
+        let best = ReturnLogic.top(open.map { candidate(for: $0, now: now) }, max: maxTasks)
         return best.compactMap { byID[$0.id] }
     }
 

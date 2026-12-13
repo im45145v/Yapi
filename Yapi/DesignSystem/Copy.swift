@@ -560,8 +560,11 @@ extension Copy {
     static let settingsMacCalendarDenied = "Calendar access is off for Yapi. You can allow it in System Settings, Privacy & Security, Calendars."
     static let settingsMacCalendarReady = "Reading your calendars on this Mac."
     static let settingsOpenPrivacy = "Open Privacy settings"
-    static let macCalendarSection = "From your Mac Calendar"
+    /// Mac Calendar and Google events both show under it.
+    static let macCalendarSection = "From your calendar"
     static let macCalendarAllDay = "All day"
+    /// The rest of the day's events, folded: "and 2 more".
+    static let macCalendarMore = "and %d more"
 }
 
 extension Copy {

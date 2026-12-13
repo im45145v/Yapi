@@ -1335,5 +1335,54 @@ do {
     check(fx4TypingNone == nil, "fx4: a typing key and a taken default give none")
 }
 
+// MARK: Calm Today on open: calendar list below the river, return card repeats, one hello per return (TodayLogic, CompanionLogic.greetsOnReturn)
+do {
+    let tdNow = ISO8601DateFormatter().date(from: "2026-12-13T09:00:00Z")!
+    func tdAt(_ minutes: Double) -> Date { tdNow.addingTimeInterval(minutes * 60) }
+    let tdAllDay = TodayLogic.EventTime(start: tdAt(-540), end: tdAt(900), isAllDay: true)
+    let tdEnded = TodayLogic.EventTime(start: tdAt(-120), end: tdAt(-60), isAllDay: false)
+    let tdEndsNow = TodayLogic.EventTime(start: tdAt(-30), end: tdNow, isAllDay: false)
+    let tdRunning = TodayLogic.EventTime(start: tdAt(-15), end: tdAt(15), isAllDay: false)
+    let tdLater1 = TodayLogic.EventTime(start: tdAt(60), end: tdAt(90), isAllDay: false)
+    let tdLater2 = TodayLogic.EventTime(start: tdAt(120), end: tdAt(150), isAllDay: false)
+    let tdLater3 = TodayLogic.EventTime(start: tdAt(180), end: tdAt(210), isAllDay: false)
+
+    let tdFew = TodayLogic.listedEvents([tdAllDay, tdEnded, tdRunning, tdLater1], now: tdNow, isToday: true)
+    check(tdFew.shown == [0, 2, 3] && tdFew.more.isEmpty, "td: ended events leave today's list, all-day and running ones stay")
+    let tdEdge = TodayLogic.listedEvents([tdEndsNow, tdLater1], now: tdNow, isToday: true)
+    check(tdEdge.shown == [1], "td: an event ending right now counts as ended")
+    let tdMany = TodayLogic.listedEvents([tdAllDay, tdEnded, tdRunning, tdLater1, tdLater2, tdLater3], now: tdNow, isToday: true)
+    check(tdMany.shown == [0, 2, 3] && tdMany.more == [4, 5], "td: three shown in order, the rest fold under and N more")
+    let tdOther = TodayLogic.listedEvents([tdEnded, tdEndsNow, tdLater1, tdLater2], now: tdNow, isToday: false)
+    check(tdOther.shown == [0, 1, 2] && tdOther.more == [3], "td: another day keeps ended events, still three at most")
+    let tdNone = TodayLogic.listedEvents([tdEnded], now: tdNow, isToday: true)
+    check(tdNone.shown.isEmpty && tdNone.more.isEmpty, "td: only ended events means no section")
+    check(TodayLogic.listedEvents([], now: tdNow, isToday: true).shown.isEmpty, "td: no events, nothing listed")
+    let tdAllDays = TodayLogic.listedEvents([tdAllDay, tdAllDay, tdAllDay, tdAllDay], now: tdNow, isToday: true)
+    check(tdAllDays.shown.count == 3 && tdAllDays.more.count == 1, "td: all-day events are capped too")
+    check(TodayLogic.maxListedEvents == 3, "td: the cap is three")
+
+    let tdA = UUID(), tdB = UUID(), tdC = UUID(), tdD = UUID(), tdE = UUID()
+    let tdOff = TodayLogic.anyTimeSections(slipped: [tdA, tdB], anyTime: [tdC, tdD], id: { $0 },
+                                           returnCardIDs: [tdA, tdC], cardShowing: false)
+    check(tdOff.open == [tdA, tdB, tdC, tdD] && tdOff.earlierDays.isEmpty, "td: without the card, earlier days come first in Any time as before")
+    let tdOn = TodayLogic.anyTimeSections(slipped: [tdA, tdB], anyTime: [tdC, tdD, tdE], id: { $0 },
+                                          returnCardIDs: [tdA, tdC], cardShowing: true)
+    check(tdOn.open == [tdD, tdE], "td: with the card, its tasks leave Any time and earlier days move out")
+    check(tdOn.earlierDays == [tdB], "td: with the card, earlier days fold away without the card's own tasks")
+    let tdAll = TodayLogic.anyTimeSections(slipped: [tdA], anyTime: [tdC], id: { $0 },
+                                           returnCardIDs: [tdA, tdC], cardShowing: true)
+    check(tdAll.open.isEmpty && tdAll.earlierDays.isEmpty, "td: every task on the card means nothing listed twice")
+    let tdNoCard = TodayLogic.anyTimeSections(slipped: [tdB], anyTime: [tdD], id: { $0 },
+                                              returnCardIDs: [], cardShowing: true)
+    check(tdNoCard.open == [tdD] && tdNoCard.earlierDays == [tdB], "td: an empty card leaves out nothing")
+
+    check(CompanionLogic.greetsOnReturn(lastGreeting: nil, greetingUnderway: false, now: tdNow), "td: the first return says hello")
+    check(!CompanionLogic.greetsOnReturn(lastGreeting: nil, greetingUnderway: true, now: tdNow), "td: a hello already on its way is not doubled")
+    check(!CompanionLogic.greetsOnReturn(lastGreeting: tdAt(-1), greetingUnderway: false, now: tdNow), "td: opening Today again soon after says nothing new")
+    check(!CompanionLogic.greetsOnReturn(lastGreeting: tdAt(-179), greetingUnderway: false, now: tdNow), "td: within a nap's length of the last hello, no second one")
+    check(CompanionLogic.greetsOnReturn(lastGreeting: tdAt(-180), greetingUnderway: false, now: tdNow), "td: a nap's length later it may greet again")
+}
+
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

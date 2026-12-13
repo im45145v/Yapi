@@ -3,12 +3,14 @@ import SwiftData
 
 /// Shown after a gap of 2+ days. Never says how long you were away, never
 /// counts what was missed. Just: good to see you, here are (at most) three things.
+/// Today ranks the tasks from its own open tasks and passes them in, so a
+/// task ticked anywhere in Today leaves the card at once. The pet's face is
+/// not repeated here: the sidebar pet says hello.
 struct ReturnCardView: View {
-    @Environment(\.modelContext) private var modelContext
     @EnvironmentObject var companion: CompanionService
-    @AppStorage(CompanionService.enabledKey) private var showPet = true
 
-    @State private var topTasks: [TaskItem] = []
+    /// At most three, ranked by RankingService.topTasksForReturn(in:).
+    let topTasks: [TaskItem]
     let onDismiss: () -> Void
 
     var body: some View {
@@ -22,9 +24,6 @@ struct ReturnCardView: View {
                         .foregroundStyle(DesignTokens.Colors.textSecondary)
                 }
                 Spacer()
-                if showPet {
-                    Text(PetMood.happy.emoji).font(.system(size: 34))
-                }
             }
 
             if topTasks.isEmpty {
@@ -34,7 +33,7 @@ struct ReturnCardView: View {
             } else {
                 VStack(spacing: DesignTokens.Spacing.sm) {
                     ForEach(topTasks) { task in
-                        ReturnTaskRow(task: task) { loadTopTasks() }
+                        ReturnTaskRow(task: task)
                     }
                 }
             }
@@ -51,21 +50,17 @@ struct ReturnCardView: View {
         }
         .glassCard(radius: DesignTokens.CornerRadius.xl, padding: DesignTokens.Spacing.lg)
         .onAppear {
-            loadTopTasks()
+            // Once per return; a hello already on its way is left alone.
             companion.reactToReturn()
         }
-    }
-
-    private func loadTopTasks() {
-        topTasks = (try? RankingService().getTopTasksForReturn(from: modelContext)) ?? []
     }
 }
 
 struct ReturnTaskRow: View {
     let task: TaskItem
-    let onChange: () -> Void
     @Environment(\.modelContext) private var modelContext
     @EnvironmentObject var appState: AppState
+    @EnvironmentObject var companion: CompanionService
 
     var body: some View {
         HStack(alignment: .center, spacing: DesignTokens.Spacing.md) {
@@ -99,9 +94,8 @@ struct ReturnTaskRow: View {
             .buttonStyle(SoftButtonStyle())
 
             Button {
-                task.complete()
-                try? modelContext.save()
-                onChange()
+                // The same tick as the river: reminders, pet, time learned, tally once.
+                TimelineTaskRow.complete(task, context: modelContext, companion: companion)
             } label: {
                 Image(systemName: "checkmark.circle")
                     .foregroundStyle(DesignTokens.Colors.success)

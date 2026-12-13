@@ -97,6 +97,9 @@ final class CompanionService: ObservableObject {
     /// The short nap beat before the hello is running. A second visit in that
     /// beat (menu bar and main window together) leaves it alone.
     private var greetingPending = false
+    /// When the pet last said hello (after a nap or on the welcome back
+    /// card), so a return gets one hello, not two. Only in memory.
+    private var lastGreetingAt: Date?
 
     /// What the pet says right now. While idle it is today's small behaviour,
     /// which changes from day to day.
@@ -126,7 +129,16 @@ final class CompanionService: ObservableObject {
     func reactToHabit() { markSeen(); show(.happy, for: 1.5) }
     func reactToFocusStart() { markSeen(); show(.working, for: nil) }
     func reactToFocusEnd() { markSeen(); show(.happy, for: 4) }
-    func reactToReturn() { markSeen(); show(.happy, for: 3) }
+    /// The welcome back card: the same hello as after a nap, once per
+    /// return. Leaves a hello that is already on its way alone.
+    func reactToReturn(now: Date = Date()) {
+        let underway = greetingPending || currentMood == .greeting
+        let greets = CompanionLogic.greetsOnReturn(lastGreeting: lastGreetingAt, greetingUnderway: underway, now: now)
+        markSeen()
+        guard greets, currentMood != .working else { return }
+        lastGreetingAt = now
+        show(.greeting, for: 6)
+    }
     func rest() { show(.napping, for: nil) }
 
     // MARK: - Away and back
@@ -142,6 +154,7 @@ final class CompanionService: ObservableObject {
             // A short beat curled up, then glad to see you.
             show(.napping, for: nil)
             greetingPending = true
+            lastGreetingAt = now
             let work = DispatchWorkItem { [weak self] in self?.show(.greeting, for: 6) }
             resetWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
@@ -174,6 +187,7 @@ final class CompanionService: ObservableObject {
         resetWork?.cancel()
         resetWork = nil
         greetingPending = false
+        lastGreetingAt = nil
         currentMood = .idle
         messageOverride = nil
     }
