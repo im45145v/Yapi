@@ -479,6 +479,29 @@ check(decoded.thoughtChecks.first?.worry == "Won't be perfect", "thought check s
 check(decoded.weeklyPlans.first?.intentions.count == 3, "weekly plan survives: \(decoded.weeklyPlans.first?.intentions ?? [])")
 check(decoded.counts.pomodoros == 1 && decoded.counts.thoughtChecks == 1 && decoded.counts.weeklyPlans == 1, "counts right")
 
+// Calendar events on the week and month views
+var cevCal = Calendar(identifier: .gregorian)
+cevCal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+let cevDay = cevCal.date(from: DateComponents(year: 2026, month: 12, day: 14))!
+let cevNext = cevCal.date(byAdding: .day, value: 1, to: cevDay)!
+let cevLateStart = cevCal.date(bySettingHour: 23, minute: 0, second: 0, of: cevDay)!
+let cevLateEnd = cevCal.date(byAdding: .hour, value: 2, to: cevLateStart)!
+check(CalendarEventLayout.touches(start: cevLateStart, end: cevLateEnd, day: cevDay, calendar: cevCal), "late event touches its day")
+check(CalendarEventLayout.touches(start: cevLateStart, end: cevLateEnd, day: cevNext, calendar: cevCal), "late event touches the next day")
+let cevFirst = CalendarEventLayout.clamp(start: cevLateStart, end: cevLateEnd, to: cevDay, calendar: cevCal)
+check(cevFirst?.start == cevLateStart && cevFirst?.end == cevNext, "first part ends at midnight")
+let cevSecond = CalendarEventLayout.clamp(start: cevLateStart, end: cevLateEnd, to: cevNext, calendar: cevCal)
+check(cevSecond?.start == cevNext && cevSecond?.end == cevLateEnd, "second part starts at midnight")
+check(!CalendarEventLayout.touches(start: cevDay, end: cevNext, day: cevNext, calendar: cevCal), "ends at midnight: not the next day")
+let cevNoon = cevCal.date(bySettingHour: 12, minute: 0, second: 0, of: cevDay)!
+check(CalendarEventLayout.touches(start: cevNoon, end: cevNoon, day: cevDay, calendar: cevCal), "zero-length event still shows")
+check(CalendarEventLayout.clamp(start: cevNoon, end: cevNoon, to: cevNext, calendar: cevCal) == nil, "zero-length event only on its day")
+check(CalendarEventLayout.days(for: cevLateStart, end: cevLateEnd, among: [cevDay, cevNext, cevCal.date(byAdding: .day, value: 2, to: cevDay)!], calendar: cevCal) == [cevDay, cevNext], "days an event touches")
+check(CalendarEventLayout.dedupeKey(title: "Standup  with Prem", start: cevNoon, isAllDay: false) == CalendarEventLayout.dedupeKey(title: "standup with prem", start: cevNoon.addingTimeInterval(20), isAllDay: false), "same meeting, same key")
+check(CalendarEventLayout.deduped(["a", "b", "a", "c"], key: { $0 }) == ["a", "b", "c"], "deduped keeps first")
+check(CalendarEventLayout.ordered((true, cevNoon, "b"), (false, cevDay, "a")), "all-day first")
+check(CalendarEventLayout.ordered((false, cevDay, "z"), (false, cevNoon, "a")), "then by start")
+
 // FocusClock (menu bar focus line and launch recovery)
 let fcStart = Date(timeIntervalSince1970: 1_800_000_000)
 let fcPlanned: TimeInterval = 25 * 60
