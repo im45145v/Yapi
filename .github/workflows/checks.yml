@@ -45,6 +45,15 @@ jobs:
             echo "::error title=LogicChecks::${line}"
           done
 
+  copy:
+    name: Copy rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check UI strings against the tone rules
+        run: python3 scripts/copy_lint.py
+
   build:
     name: Xcode build (macOS)
     runs-on: macos-15
