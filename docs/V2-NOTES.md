@@ -4,6 +4,9 @@ Branch `yapi-v2`. Written on a Linux box without Xcode, so **nothing here has
 been compiled against the macOS SDK yet**. Pure-Foundation logic was compiled
 and run with Swift 6.1.2 on Linux (`LogicChecks/run.sh`, all checks pass).
 Every Swift file passes `swiftc -parse` (syntax only).
+That summary describes the first pass only. Later sections are dated and say
+what CI built; since 13 Dec the macOS CI job builds the app and runs the
+LogicChecks, including the real capture parser.
 
 ## Fixed: things that would not have compiled or worked in v1
 
@@ -68,9 +71,8 @@ Every Swift file passes `swiftc -parse` (syntax only).
 - **Remote body doubling with friends**: not built, intentional.
 - **Pet**: an SF Symbols cat with a small mood symbol (no emoji, no art set). Never decays.
 - **App icon**: empty icon set (Xcode will warn, not fail).
-- **Hotkey**: fixed ⌘⇧Space, not user-configurable.
-- **Folders**: the five defaults; no UI to add/rename folders. The model's folder
-  choice is a fixed enum.
+- **Hotkey**: changeable in Settings since v2 (see "change the capture shortcut" below).
+- **Folders**: your own folders since v2 (see "Your own folders" below).
 - **Learning real durations** from history: built as a quiet suggestion only (see "Learning real durations" below).
 - **No unit test target** in Xcode; only `LogicChecks/`.
 
@@ -456,7 +458,8 @@ Ten evidence-based features, framed as helpful habits (not medical treatment):
 4. **Body doubling**: focus session where the pet works beside you, with
    optional start intention and end check-in.
 5. **CBT thought check**: procrastination prompt (worry, kinder version,
-   smallest step) saved to Journal.
+   smallest step). Kept on this Mac and in exports, not shown in Journal yet;
+   the smallest step becomes the task's tiny next step.
 6. **Flexible pomodoro**: 10/15/25 min; at end offer "keep going" (hyperfocus
    friendly) or "take a break".
 7. **Habit stacking** (Tiny Habits): habits can have "After I ___" anchor.
@@ -1547,3 +1550,15 @@ swiftc line only when `uname` is Darwin, and `main.swift` has a `rbp` block unde
 Linux job compiles and runs exactly what it did before. NSDataDetector reads
 relative dates against the real clock, so the checks fix the hour of the real
 today rather than a calendar date.
+
+## 13 Dec 2026: tidy after a strict audit (branch yapi-v2-tidy-audit)
+
+- The Habits list and its VoiceOver label now show the habit's "After I ..."
+  anchor (`scheduleLine`), as the Today row already did.
+- Removed 26 Copy strings nothing used, and four functions nothing called
+  (`getTopTasksForReturn`, `quickParseMany`, `CronSchedule.looksLikeCron`,
+  `Habit.isOpen(on:)`). `scripts/copy_lint.py` now fails on an unused Copy string.
+- The pet "same behaviour all day" check compared a value with itself; it now
+  compares a morning and an evening of the same day.
+- This file's list of stubs and the thought check note now match the code.
+- Mac check: MAC-CHECKS.md section 13, last VoiceOver line (habit anchor).

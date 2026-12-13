@@ -189,6 +189,7 @@ All on test data. Export with Settings > Move to a new Mac > Export backup, impo
 - [ ] VoiceOver, Focus view: the ring reads "Time left" with minutes and updates; at zero it reads "Time's up, keep going if you like". (#14, #19)
 - [ ] VoiceOver, Today: arrows read "Previous day" and "Next day"; the current block says "Happening now", earlier ones "Earlier"; Done buttons read "Done"; the current block's bar reads "Time left in this block", "25 minutes left". (#9, #14, #19)
 - [ ] VoiceOver, Calendar: Week items say Habit, Task or Calendar event, plus Done; a day header or month cell opens that day. (#14)
+- [ ] Give a habit an "After I ..." anchor. The Habits screen row shows it under the title, and VoiceOver reads it with the habit. (tidy PR)
 - [ ] VoiceOver: mood and colour pickers mark the selected option. (#14)
 - [ ] Reduce motion on: the pet sits still in Focus and the flexible timer; the capture bar and journal recorder circles do not pulse; the focus ring, the menu bar bar and the timeline bar step without easing. (#9, #14)
 - [ ] Return and Escape work in each method sheet (When, tiny step, thought check, guess how long, flexible timer, weekly review); Escape works in the journal recorder and the backup import sheet. (#14)

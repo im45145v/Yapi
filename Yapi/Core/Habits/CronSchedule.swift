@@ -42,11 +42,6 @@ struct CronSchedule: Equatable, Codable {
         dowRestricted = fields[4] != "*"
     }
 
-    /// True when the text looks like it starts with a cron expression.
-    static func looksLikeCron(_ token: String) -> Bool {
-        token.range(of: #"^[0-9*/,\-]+$"#, options: .regularExpression) != nil
-    }
-
     private static func field(_ text: String, _ bounds: ClosedRange<Int>, names: [String: Int]) -> Set<Int>? {
         var out = Set<Int>()
         for part in text.split(separator: ",").map(String.init) {

@@ -40,19 +40,10 @@ enum Copy {
     static let continueButton = "Continue"
 
     // MARK: - Capture
-    static let captureTitle = "What's on your mind?"
-    static let capturePlaceholder = "Type or speak. Messy is fine."
-    static let captureButton = "Save"
     static let captureSaved = "Saved"
     /// The current capture shortcut, then how to close.
     static let captureHotkeyHintFormat = "%@ · Esc to close"
-    static let captureSpeechButton = "Speak"
-    static let captureSpeechRecording = "Listening… click to stop"
     static let captureNoTime = "Any time"
-    static let captureStatusOnDevice = "Understood on this Mac"
-    static let captureStatusRulesFirst = "Quick guess now, on-device AI is tidying it"
-    static let captureStatusRules = "Quick guess, change anything"
-    static let captureStatusEdited = "Your choices are kept"
 
     // Compact, hands-free capture
     static let captureListening = "Listening… just say it"
@@ -63,7 +54,6 @@ enum Copy {
     static let captureVoiceMicProblem = "Couldn't reach the microphone, so type it here."
     static let captureDidntCatch = "Didn't catch that. Type it, or tap the mic."
     static let captureUndo = "Undo"
-    static let captureSayAgain = "Say again"
     static let captureEdit = "Edit"
     static let captureEsc = "esc"
     static let captureMicHelpListening = "Stop listening and type"
@@ -386,8 +376,6 @@ enum Copy {
     static let menuBarLeft = "%@ left"
     static let menuBarWelcomeBack = "Welcome back. Good to see you."
     static let menuBarQuickCapture = "Quick capture"
-    static let menuBarOpenTimeline = "Open today"
-    static let menuBarStartFocus = "Start a focus session"
     static let menuBarJournal = "Journal"
     static let menuBarSettings = "Settings…"
     static let menuBarQuit = "Quit Yapi"
@@ -457,7 +445,6 @@ extension Copy {
     static let habitUndoDone = "Not done yet"
     static let habitPaused = "Paused"
     static let habitTimesDone = "Checked off %d times"
-    static let habitRepeatsChip = "Repeats"
     static let habitsTodayCount = "%d of %d habits"
     static let habitFromWords = "From: \"%@\""
 
@@ -511,7 +498,6 @@ extension Copy {
     static let menuBarUndoLastHelp = "Takes back what the bar just saved or changed."
 
     // MARK: - Bar keys and small actions
-    static let captureNudgeHint = "Up or down moves the time 15 min"
     static let captureLater = "Tomorrow"
     static let calendarDone = "Done"
     static let calendarNotDone = "Not done yet"
@@ -523,7 +509,6 @@ extension Copy {
     static let sectionList = "List"
     static let sectionHabits = "Habits"
     static let listTitle = "List"
-    static let listSubtitle = "Everything open, in one calm list."
     static let listOpen = "Open"
     static let listToday = "Today"
     static let listUpcoming = "Upcoming"
@@ -604,17 +589,12 @@ extension Copy {
     static let estimateGuessed = "Guessed %d min"
     
     // Time estimation practice
-    static let estimateTitle = "Time estimation practice"
     static let estimatePrompt = "How long do you think this will take?"
     static let estimateMinutes = "%d minutes"
     static let estimateSave = "Save guess"
-    static let estimateCompleted = "Your guess: %dm. Actual: %dm."
     static let estimateInsightTitle = "Your guesses vs actual"
     static let estimateInsightNone = "No guesses yet. Right-click a task, choose Guess how long, then finish it as usual."
     static let estimateInsightSummary = "%d guesses this week. Things tend to take %@."
-    static let estimateInsightQuicker = "quicker than it really takes"
-    static let estimateInsightClose = "pretty close"
-    static let estimateInsightLonger = "longer than it really takes"
     static let estimateInsightNote = "This is practice, not a test. You're learning your own rhythm."
     static let estimateRatioLess = "less time than you guess"
     static let estimateRatioAbout = "about what you guess"
@@ -630,7 +610,6 @@ extension Copy {
     static let durationUseSuggestion = "Use this"
     
     // Body doubling enhancements
-    static let bodyDoublingTitle = "Work together?"
     static let bodyDoublingIntentionPrompt = "What will you work on?"
     static let bodyDoublingIntentionPlaceholder = "I'll start by opening the file"
     static let bodyDoublingCheckin = "How did it go?"
@@ -646,7 +625,6 @@ extension Copy {
     static let thoughtCheckSmallest = "Smallest step you could take?"
     static let thoughtCheckSmallestPlaceholder = "Open the doc and read one sentence"
     static let thoughtCheckSave = "Save"
-    static let thoughtCheckSaved = "Saved. You can come back to it."
     static let thoughtCheckHelp = "These questions are from cognitive therapy. They often help."
     
     // Flexible pomodoro
@@ -655,7 +633,6 @@ extension Copy {
     static let pomodoro10 = "10 minutes"
     static let pomodoro15 = "15 minutes"
     static let pomodoro25 = "25 minutes"
-    static let pomodoroCustom = "Custom"
     static let pomodoroStart = "Start timer"
     static let pomodoroRunning = "%d:%02d left"
     static let pomodoroTimeUp = "Time is up."
@@ -667,7 +644,6 @@ extension Copy {
     static let pomodoroStop = "Stop"
     
     // Habit stacking
-    static let habitAnchorLabel = "After I…"
     static let habitAnchorPlaceholder = "After I make coffee"
     static let habitAnchorHelp = "Stacking a new habit after something you already do helps it stick."
     
@@ -692,10 +668,8 @@ extension Copy {
     static let weeklyReviewIntention2 = "Second thing"
     static let weeklyReviewIntention3 = "Third thing"
     static let weeklyReviewLastWeek = "Last week"
-    static let weeklyReviewSummary = "%@"
     static let weeklyReviewSave = "That's the plan"
     static let weeklyReviewSkip = "Not this week"
-    static let weeklyReviewEmpty = "No plan set for this week yet. That's okay."
     static let weeklyReviewHelp = "Three things. No guilt about what didn't happen."
     static let weeklyReviewOpen = "Weekly review…"
     static let menuBarWeek = "Week"

@@ -81,11 +81,6 @@ final class ParserService: ObservableObject {
         return TaskSplitter.split(text)
     }
 
-    /// Instant rule parse of every part, for live preview.
-    func quickParseMany(_ raw: String) -> [ParsedTaskData] {
-        segments(raw).map { rules.parseNow($0) }
-    }
-
     /// Refines each part with the on-device model inside one time budget.
     /// Parts the budget doesn't reach keep their rule parse (still saved).
     func refineMany(_ parts: [String], bases: [ParsedTaskData], budget: TimeInterval) async -> [ParsedTaskData] {
