@@ -31,8 +31,13 @@ struct DayTimelineView: View {
     /// Calendar events past the first three, folded until opened.
     @State private var moreEventsOpen = false
 
+    /// Set by Back to today, so that day change scrolls; a day arrow does not.
+    @State private var scrollAfterDayChange = false
+
     /// Today opens on the Now line, so what is on now is in view.
     private static let nowLineID = "today-now-line"
+    /// The top of the page, where the welcome back card appears.
+    private static let topID = "today-top"
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -128,7 +133,7 @@ struct DayTimelineView: View {
         // tick on the river takes one off the card too. While it shows, its
         // tasks are not listed again under Any time, and earlier days fold away.
         let cardShowing = appState.showingReturnCard && isToday
-        let returnTasks: [TaskItem] = cardShowing ? RankingService().topTasksForReturn(in: openTasks, now: now) : []
+        let returnTasks: [TaskItem] = cardShowing ? RankingService().topTasksForReturn(in: listed, now: now) : []
         let anyTimeLists = TodayLogic.anyTimeSections(slipped: slipped, anyTime: anyTime, id: { $0.id },
                                                       returnCardIDs: returnTasks.map(\.id), cardShowing: cardShowing)
         let doneThatDay = doneTasks.filter { task in
@@ -143,10 +148,14 @@ struct DayTimelineView: View {
         let blockSpans = riverSpans + eventSpans
         let freeLine: String? = isToday ? freeGapLine(blocks: blockSpans, today: today, now: now, calendar: cal) : nil
         // Below the river: ended events leave on today (all-day ones stay), three at most before "and N more".
-        let eventLists = TodayLogic.listedEvents(calendarEvents.map { TodayLogic.EventTime(start: $0.start, end: $0.end, isAllDay: $0.isAllDay) },
-                                                 now: now, isToday: isToday)
+        let eventTimes = calendarEvents.map { TodayLogic.EventTime(start: $0.start, end: $0.end, isAllDay: $0.isAllDay) }
+        let eventLists = TodayLogic.listedEvents(eventTimes, now: now, isToday: isToday)
         let shownEvents = eventLists.shown.map { calendarEvents[$0] }
         let moreEvents = eventLists.more.map { calendarEvents[$0] }
+        let noTimedEvents = TodayLogic.noTimedEventsListed(eventTimes, now: now, isToday: isToday)
+        // What the scroll rules need to know about this page.
+        let firstThingShowing = firstThing != nil
+        let hasEarlierBlocks = !earlier.isEmpty
 
         return ScrollViewReader { proxy in
             ScrollView {
@@ -189,8 +198,8 @@ struct DayTimelineView: View {
                                     .padding(.leading, 74)
                             }
                         }
-                        // Only when the calendar has nothing with a time either.
-                        if items.isEmpty && isToday && eventSpans.isEmpty {
+                        // Only when the calendar lists nothing with a time either.
+                        if items.isEmpty && isToday && noTimedEvents {
                             Text(Copy.timelineNoTimed)
                                 .font(DesignTokens.Typography.callout)
                                 .foregroundStyle(DesignTokens.Colors.textSecondary)
@@ -239,25 +248,54 @@ struct DayTimelineView: View {
                 .padding(DesignTokens.Spacing.xl)
                 .frame(maxWidth: 760, alignment: .leading)
                 .frame(maxWidth: .infinity)
+                .id(Self.topID)
             }
-            // Open on Now: straight there on open, a gentle scroll when he steps
-            // back to today (none with Reduce Motion).
-            .onAppear { scrollToNow(proxy, animated: false) }
-            .onChange(of: appState.viewingDay) { _, _ in scrollToNow(proxy, animated: true) }
+            // Rules in TodayLogic.scrollTarget: straight to Now on open when
+            // earlier blocks push it down, gently after Back to today (none with
+            // Reduce Motion), never on a day arrow. A welcome back card that
+            // appears is scrolled into view; Continue goes back to Now.
+            .onAppear {
+                scroll(proxy, .opened, firstThingShowing: firstThingShowing, hasEarlierBlocks: hasEarlierBlocks, animated: false)
+            }
+            .onChange(of: appState.viewingDay) { _, _ in
+                let trigger: TodayLogic.ScrollTrigger = scrollAfterDayChange ? .backToToday : .dayArrow
+                scrollAfterDayChange = false
+                scroll(proxy, trigger, firstThingShowing: firstThingShowing, hasEarlierBlocks: hasEarlierBlocks, animated: true)
+            }
+            .onChange(of: appState.showingReturnCard) { _, showing in
+                scroll(proxy, showing ? .cardShown : .cardClosed,
+                       firstThingShowing: firstThingShowing, hasEarlierBlocks: hasEarlierBlocks, animated: true)
+            }
         }
     }
 
-    /// Scrolls the Now line to the top, only on today and only while the
-    /// welcome back card is not showing (the card comes first then).
-    private func scrollToNow(_ proxy: ScrollViewProxy, animated: Bool) {
-        let viewingToday = appState.viewingDay.map { Calendar.current.isDateInToday($0) } ?? true
-        guard viewingToday, !appState.showingReturnCard else { return }
-        // After this layout pass, so the line is there to scroll to.
+    private var viewingToday: Bool {
+        appState.viewingDay.map { Calendar.current.isDateInToday($0) } ?? true
+    }
+
+    /// Scrolls where TodayLogic.scrollTarget says, after this layout pass so
+    /// the Now line or the card is there to scroll to. The card is checked
+    /// again then, so a card that arrived meanwhile is not pushed off screen.
+    private func scroll(_ proxy: ScrollViewProxy, _ trigger: TodayLogic.ScrollTrigger,
+                        firstThingShowing: Bool, hasEarlierBlocks: Bool, animated: Bool) {
         DispatchQueue.main.async {
+            let target = TodayLogic.scrollTarget(trigger, viewingToday: viewingToday,
+                                                 cardShowing: appState.showingReturnCard,
+                                                 firstThingShowing: firstThingShowing,
+                                                 hasEarlierBlocks: hasEarlierBlocks)
+            let move: () -> Void
+            switch target {
+            case .stay:
+                return
+            case .top:
+                move = { proxy.scrollTo(Self.topID, anchor: .top) }
+            case .now:
+                move = { proxy.scrollTo(Self.nowLineID, anchor: UnitPoint(x: 0.5, y: CGFloat(TodayLogic.nowLineAnchorY))) }
+            }
             if animated && !reduceMotion {
-                withAnimation(DesignTokens.Animation.gentle) { proxy.scrollTo(Self.nowLineID, anchor: .top) }
+                withAnimation(DesignTokens.Animation.gentle) { move() }
             } else {
-                proxy.scrollTo(Self.nowLineID, anchor: .top)
+                move()
             }
         }
     }
@@ -311,6 +349,7 @@ struct DayTimelineView: View {
             .buttonStyle(.borderless)
             if !isToday {
                 Button(Copy.timelineBackToToday) {
+                    scrollAfterDayChange = true
                     withAnimation(DesignTokens.Animation.gentle) { appState.viewingDay = nil }
                 }
                 .buttonStyle(SoftButtonStyle())
@@ -519,11 +558,13 @@ struct TimelineTaskRow: View {
 
     /// One tick, wherever it is pressed (river row, welcome back card):
     /// `complete()` learns the time taken and counts it in the tally once,
-    /// then reminders are cancelled and the pet reacts.
+    /// the first thing pick is forgotten if it was this task, then reminders
+    /// are cancelled and the pet reacts.
     static func complete(_ task: TaskItem, context: ModelContext, companion: CompanionService) {
         withAnimation(DesignTokens.Animation.gentle) {
             task.complete()
         }
+        FirstThingStore.clearIfPicked(task)
         NotificationService.shared.cancelReminders(for: task)
         try? context.save()
         companion.reactToTaskCompletion(task)

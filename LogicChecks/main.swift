@@ -1384,5 +1384,44 @@ do {
     check(CompanionLogic.greetsOnReturn(lastGreeting: tdAt(-180), greetingUnderway: false, now: tdNow), "td: a nap's length later it may greet again")
 }
 
+// MARK: Today keeps its header and the welcome back card in view (TodayLogic.scrollTarget, noTimedEventsListed)
+do {
+    func tfTarget(_ trigger: TodayLogic.ScrollTrigger, today: Bool = true, card: Bool = false,
+                  first: Bool = false, earlier: Bool = true) -> TodayLogic.ScrollTarget {
+        TodayLogic.scrollTarget(trigger, viewingToday: today, cardShowing: card,
+                                firstThingShowing: first, hasEarlierBlocks: earlier)
+    }
+    check(tfTarget(.opened) == .now, "tf: opening Today with earlier blocks goes to the Now line")
+    check(tfTarget(.opened, earlier: false) == .stay, "tf: no earlier blocks, Today opens as it is")
+    check(tfTarget(.opened, first: true) == .stay, "tf: the first thing card keeps Today at the top on open")
+    check(tfTarget(.opened, card: true) == .stay, "tf: the welcome back card keeps Today at the top on open")
+    check(tfTarget(.opened, today: false) == .stay, "tf: another day never scrolls")
+    check(tfTarget(.dayArrow) == .stay, "tf: a day arrow onto today leaves the header under the pointer")
+    check(tfTarget(.dayArrow, today: false) == .stay, "tf: a day arrow to another day does not scroll")
+    check(tfTarget(.backToToday) == .now, "tf: Back to today goes to the Now line")
+    check(tfTarget(.backToToday, earlier: false) == .top, "tf: Back to today with nothing earlier goes to the top")
+    check(tfTarget(.backToToday, card: true) == .top, "tf: Back to today with the card showing goes to the card")
+    check(tfTarget(.cardShown) == .top, "tf: a welcome back card that appears is scrolled into view")
+    check(tfTarget(.cardShown, today: false) == .stay, "tf: on another day the card is not shown, so no scroll")
+    check(tfTarget(.cardClosed) == .now, "tf: Continue goes back to the Now line")
+    check(tfTarget(.cardClosed, first: true) == .top, "tf: Continue with a first thing stays on the first thing")
+    check(tfTarget(.cardClosed, earlier: false) == .top, "tf: Continue with nothing earlier stays at the top")
+    check(TodayLogic.nowLineAnchorY > 0 && TodayLogic.nowLineAnchorY < 0.5, "tf: the Now line sits in the upper part, below the header")
+
+    let tfNow = ISO8601DateFormatter().date(from: "2026-12-13T09:00:00Z")!
+    func tfAt(_ minutes: Double) -> Date { tfNow.addingTimeInterval(minutes * 60) }
+    let tfEnded = TodayLogic.EventTime(start: tfAt(-120), end: tfAt(-60), isAllDay: false)
+    let tfLater = TodayLogic.EventTime(start: tfAt(60), end: tfAt(90), isAllDay: false)
+    let tfRunning = TodayLogic.EventTime(start: tfAt(-15), end: tfAt(15), isAllDay: false)
+    let tfAllDay = TodayLogic.EventTime(start: tfAt(-540), end: tfAt(900), isAllDay: true)
+    check(TodayLogic.noTimedEventsListed([tfEnded], now: tfNow, isToday: true), "tf: only ended events today, the nothing timed line shows")
+    check(TodayLogic.noTimedEventsListed([tfEnded, tfAllDay], now: tfNow, isToday: true), "tf: an all-day event has no time, the line still shows")
+    check(!TodayLogic.noTimedEventsListed([tfEnded, tfLater], now: tfNow, isToday: true), "tf: a timed event still to come hides the line")
+    check(!TodayLogic.noTimedEventsListed([tfRunning], now: tfNow, isToday: true), "tf: a running event hides the line")
+    check(!TodayLogic.noTimedEventsListed([tfAllDay, tfAllDay, tfAllDay, tfLater], now: tfNow, isToday: true), "tf: a timed event folded under and N more still counts")
+    check(TodayLogic.noTimedEventsListed([], now: tfNow, isToday: true), "tf: no events, the line shows")
+    check(!TodayLogic.noTimedEventsListed([tfEnded], now: tfNow, isToday: false), "tf: another day lists its ended events, so they count")
+}
+
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

@@ -30,6 +30,52 @@ enum TodayLogic {
         return (Array(kept.prefix(limit)), Array(kept.dropFirst(limit)))
     }
 
+    /// True when no event with a time is still to come or running on the day
+    /// shown, so "Nothing with a time today" may show. Built from the events
+    /// the calendar section lists (ended ones are gone on today); all-day
+    /// events have no time, so they never count.
+    static func noTimedEventsListed(_ events: [EventTime], now: Date, isToday: Bool) -> Bool {
+        let lists = listedEvents(events, now: now, isToday: isToday)
+        return !(lists.shown + lists.more).contains { !events[$0].isAllDay }
+    }
+
+    // MARK: - Scrolling to Now
+
+    /// What moved Today: the page opened, Back to today, a day arrow in the
+    /// header, or the welcome back card coming or going.
+    enum ScrollTrigger: Equatable {
+        case opened, backToToday, dayArrow, cardShown, cardClosed
+    }
+
+    /// Where Today scrolls: nowhere, the top of the page, or the Now line.
+    enum ScrollTarget: Equatable {
+        case stay, top, now
+    }
+
+    /// Where the Now line sits in the window after a scroll: a quarter down,
+    /// so the header and a block or two above it stay in view.
+    static let nowLineAnchorY: Double = 0.25
+
+    /// Today scrolls only on today. A day arrow never scrolls, so the header
+    /// stays under the pointer. A welcome back card that appears is brought
+    /// into view at the top. The Now line is scrolled to only when earlier
+    /// blocks sit above it and neither the card nor the first thing shows;
+    /// otherwise the page opens as it is, or goes back to the top after Back
+    /// to today or Continue.
+    static func scrollTarget(_ trigger: ScrollTrigger, viewingToday: Bool, cardShowing: Bool,
+                             firstThingShowing: Bool, hasEarlierBlocks: Bool) -> ScrollTarget {
+        guard viewingToday else { return .stay }
+        switch trigger {
+        case .dayArrow: return .stay
+        case .cardShown: return .top
+        case .opened, .backToToday, .cardClosed: break
+        }
+        if cardShowing || firstThingShowing || !hasEarlierBlocks {
+            return trigger == .opened ? .stay : .top
+        }
+        return .now
+    }
+
     // MARK: - Any time, while the welcome back card shows
 
     /// What the "Any time today" section lists. Normally tasks from earlier
