@@ -23,6 +23,9 @@ jobs:
     runs-on: ubuntu-24.04
     container: swift:6.1-noble
     timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - name: Run LogicChecks
