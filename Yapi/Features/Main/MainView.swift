@@ -24,11 +24,14 @@ struct MainView: View {
                     VStack(spacing: 4) {
                         Text(companion.currentMood.emoji)
                             .font(.system(size: 34))
-                        Text(companion.currentMood.message)
+                        Text(companion.currentMessage)
                             .font(DesignTokens.Typography.caption)
                             .foregroundStyle(DesignTokens.Colors.textSecondary)
                             .multilineTextAlignment(.center)
+                        PetTallyLine()
+                            .padding(.top, 2)
                     }
+                    .padding(.horizontal, DesignTokens.Spacing.sm)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, DesignTokens.Spacing.md)
                     .accessibilityElement(children: .combine)
@@ -41,7 +44,13 @@ struct MainView: View {
                 detail
             }
         }
-        .onAppear { appState.noteEngagement() }
+        .onAppear {
+            appState.noteEngagement()
+            companion.noteVisit()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            companion.noteVisit()
+        }
         .sheet(isPresented: $appState.creatingHabit) {
             HabitEditorSheet(habit: nil)
         }
