@@ -11,6 +11,11 @@ enum FocusSessions {
     /// The menu bar's one-click start.
     static let quickMinutes = 10
 
+    /// When Yapi last quit normally (written in applicationWillTerminate,
+    /// cleared after launch recovery). A session left open by a normal quit is
+    /// credited up to the quit, not up to the relaunch.
+    static let quitAtKey = "yapi.focus.quitAt"
+
     /// What a one-click start says he is doing: the tiny next step if one is
     /// set and not done yet, else the task's title.
     static func quickIntent(for task: TaskItem) -> String {
@@ -54,14 +59,48 @@ enum FocusSessions {
         return session
     }
 
+    /// Ticking a task that the running session is on ends that session, so
+    /// the menu bar stops showing it. Its time is capped at the plan, like a
+    /// session closed at launch: a forgotten "10 min on this" ticked two hours
+    /// later records 10 minutes, not 120. Matches by id, since the task may
+    /// come from another context (the capture panel).
+    @discardableResult
+    static func endIfFocusing(on task: TaskItem, appState: AppState = .shared,
+                              companion: CompanionService = .shared, now: Date = Date()) -> FocusSession? {
+        guard let session = appState.activeFocusSession,
+              let focusTask = session.task, focusTask.id == task.id else { return nil }
+        let credited = FocusClock.creditedSeconds(start: session.startTime, planned: session.plannedDuration, now: now)
+        session.close(creditedSeconds: credited)
+        session.endedEarly = credited < session.plannedDuration - 60
+        try? session.modelContext?.save()
+        appState.activeFocusSession = nil
+        companion.reactToFocusEnd()
+        return session
+    }
+
+    /// Before every focus session is deleted (Delete all, Replace import):
+    /// lets go of the running one first, so nothing (the menu bar reads its
+    /// start time every few seconds) touches a deleted object.
+    static func releaseActive(appState: AppState = .shared, companion: CompanionService = .shared) {
+        appState.focusTaskID = nil
+        guard appState.activeFocusSession != nil else { return }
+        appState.activeFocusSession = nil
+        companion.reactToFocusEnd()
+    }
+
     /// At launch: finds sessions with no end. The newest focus session is
     /// resumed if FocusClock says it could still be running; every other
     /// open session (focus or flexible timer) is closed with the time it is
-    /// credited. Nothing is deleted. Returns the resumed session, if any.
+    /// credited. After a normal quit the credit runs only to the quit time
+    /// (see quitAtKey); after a crash, to now. Either way never past the plan.
+    /// Nothing is deleted. Returns the resumed session, if any.
     @discardableResult
-    static func recoverAtLaunch(context: ModelContext, appState: AppState, companion: CompanionService, now: Date = Date()) -> FocusSession? {
+    static func recoverAtLaunch(context: ModelContext, appState: AppState, companion: CompanionService,
+                                now: Date = Date(), defaults: UserDefaults = .standard) -> FocusSession? {
         var resumed: FocusSession?
         var changed = false
+        let quitAt = defaults.object(forKey: quitAtKey) as? Date
+        defer { defaults.removeObject(forKey: quitAtKey) }
 
         // Fetch all and filter here: #Predicate on optional dates is fragile.
         let focus = ((try? context.fetch(FetchDescriptor<FocusSession>())) ?? [])
@@ -73,7 +112,7 @@ enum FocusSessions {
                 resumed = session
                 continue
             }
-            let credited = FocusClock.creditedSeconds(start: session.startTime, planned: session.plannedDuration, now: now)
+            let credited = FocusClock.creditedSeconds(start: session.startTime, planned: session.plannedDuration, now: now, quitAt: quitAt)
             session.close(creditedSeconds: credited)
             changed = true
         }
@@ -83,7 +122,7 @@ enum FocusSessions {
         let pomodoros = ((try? context.fetch(FetchDescriptor<PomodoroSession>())) ?? [])
             .filter { $0.endedAt == nil }
         for session in pomodoros {
-            let credited = FocusClock.creditedSeconds(start: session.startedAt, planned: TimeInterval(session.plannedDuration), now: now)
+            let credited = FocusClock.creditedSeconds(start: session.startedAt, planned: TimeInterval(session.plannedDuration), now: now, quitAt: quitAt)
             session.close(creditedSeconds: credited)
             changed = true
         }

@@ -241,6 +241,10 @@ struct SettingsView: View {
 
     private func deleteAllData() {
         do {
+            // Every focus session is about to go, through another context:
+            // let go of the running one first so the menu bar never reads a
+            // deleted session.
+            FocusSessions.releaseActive()
             try PersistenceController.shared.deleteAllData(from: modelContext.container)
             UNUserNotificationCenterHelper.removeAll()
             exportURL = nil

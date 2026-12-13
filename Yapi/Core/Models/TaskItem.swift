@@ -153,11 +153,15 @@ final class TaskItem {
         if actualMinutes == 0 {
             let guessedAt: Date? = estimatedMinutes > 0 ? estimateRecordedAt : nil
             let spans: [DurationLearning.FocusSpan] = focusSessions.map { session in
-                DurationLearning.FocusSpan(start: session.startTime, end: session.endTime, seconds: session.actualDuration)
+                DurationLearning.FocusSpan(start: session.startTime, end: session.endTime,
+                                           seconds: session.actualDuration, planned: session.plannedDuration)
             }
             let focus = DurationLearning.focusSeconds(spans, since: guessedAt, now: now)
             actualMinutes = DurationLearning.actualMinutes(guessedAt: guessedAt, completedAt: now, focusSeconds: focus) ?? 0
         }
+        // A focus session still running on this task ends with it (time
+        // capped at its plan), so the menu bar stops showing it.
+        FocusSessions.endIfFocusing(on: self, now: now)
         touch()
     }
 
@@ -179,6 +183,8 @@ final class TaskItem {
     func reopen() {
         completed = false
         completedAt = nil
+        // Cleared so the next tick measures again (complete() only fills it when 0).
+        actualMinutes = 0
         touch()
     }
 
