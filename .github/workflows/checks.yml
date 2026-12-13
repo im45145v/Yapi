@@ -56,6 +56,11 @@ jobs:
           XC=$(ls -d /Applications/Xcode_*.app | grep -iv beta | sort -V | tail -1)
           echo "DEVELOPER_DIR=$XC/Contents/Developer" >> "$GITHUB_ENV"
           DEVELOPER_DIR="$XC/Contents/Developer" xcodebuild -version
+      - name: Run LogicChecks on macOS
+        run: |
+          set -o pipefail
+          bash LogicChecks/run.sh 2>&1 | tee logic-mac.log | grep -E "error:|FAIL|FAILED|passed" || true
+          ! grep -qE "error:|FAILED" logic-mac.log
       - name: Build Yapi (Debug, unsigned)
         run: |
           set -o pipefail
@@ -66,6 +71,10 @@ jobs:
       - name: Point at compile errors
         if: failure()
         run: |
+          touch build.log logic-mac.log
+          grep -E "^FAIL:" logic-mac.log | head -40 | while IFS= read -r line; do
+            echo "::error title=LogicChecks (macOS)::${line}"
+          done
           grep -E "^/.*:[0-9]+:[0-9]+: error: " build.log | sort -u | head -50 | while IFS= read -r line; do
             file="${line%%:*}"; rest="${line#*:}"; ln="${rest%%:*}"; msg="${line#*error: }"
             echo "::error file=${file#$GITHUB_WORKSPACE/},line=${ln}::${msg}"
