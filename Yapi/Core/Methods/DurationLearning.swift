@@ -14,13 +14,17 @@ enum DurationLearning {
     /// Fewest finished tasks of one kind before Yapi suggests anything.
     static let minimumSamples = 3
 
+    /// Focus time under a minute (a session started and stopped by mistake)
+    /// says nothing about the task, so the guess-to-tick rule decides instead.
+    static let minFocusSeconds: TimeInterval = 60
+
     static let suggestionRange = 5...180
 
     // MARK: - Actual time
 
     /// How long a task really took, in minutes, or nil when Yapi can't tell.
     ///
-    /// Summed focus time wins when there is any. Otherwise the time from the
+    /// Summed focus time wins when there is at least a minute of it. Otherwise the time from the
     /// guess to the tick is used, but only when it is under 4 hours and on the
     /// same calendar day: a guess on Monday ticked on Wednesday says nothing
     /// about how long the work took.
@@ -30,7 +34,7 @@ enum DurationLearning {
         focusSeconds: TimeInterval,
         calendar: Calendar = .current
     ) -> Int? {
-        if focusSeconds > 0 {
+        if focusSeconds >= minFocusSeconds {
             return max(1, Int((focusSeconds / 60).rounded()))
         }
         guard let guessedAt else { return nil }
@@ -45,12 +49,17 @@ enum DurationLearning {
         let start: Date
         let end: Date?
         let seconds: TimeInterval
+        /// The session's planned length. A session still open is never
+        /// counted past it; 0 means unknown (no cap).
+        var planned: TimeInterval = 0
     }
 
     /// Focus time spent on a task, in seconds. With a guess time, only
     /// sessions that ended after the guess count. A session still running is
-    /// counted up to now, unless it began over 4 hours ago (most likely one
-    /// that was never ended).
+    /// counted up to now, but never past its planned length (a forgotten
+    /// "10 min on this" ticked two hours later counts as 10 minutes). With no
+    /// known plan it counts only when it began under 4 hours ago (most likely
+    /// one that was never ended otherwise).
     static func focusSeconds(_ spans: [FocusSpan], since: Date?, now: Date) -> TimeInterval {
         var total: TimeInterval = 0
         for span in spans {
@@ -60,7 +69,12 @@ enum DurationLearning {
                 total += max(0, span.seconds)
             } else {
                 let running = now.timeIntervalSince(span.start)
-                if running > 0 && running < maxWallClockSeconds { total += running }
+                guard running > 0 else { continue }
+                if span.planned > 0 {
+                    total += min(running, span.planned)
+                } else if running < maxWallClockSeconds {
+                    total += running
+                }
             }
         }
         return total

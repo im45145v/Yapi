@@ -28,6 +28,29 @@ enum CalendarEventLayout {
         return (max(start, b.start), min(max(end, start), b.end))
     }
 
+    /// The hour rows (0...23) a block on `day`'s column needs. A block that
+    /// runs to midnight or past it (23:00 to 00:00, or a late task that
+    /// spills into tomorrow) needs the last row, 23, not hour 0 of the next
+    /// day. One that began before the day needs the first row.
+    static func hourRows(start: Date, end: Date, day: Date, calendar: Calendar = .current) -> ClosedRange<Int> {
+        let b = bounds(of: day, calendar: calendar)
+        let first = start <= b.start ? 0 : calendar.component(.hour, from: start)
+        let last = max(end, start) >= b.end ? 23 : calendar.component(.hour, from: max(end, start))
+        return first...max(first, last)
+    }
+
+    /// Hours the week grid shows: `base` (7 AM to 11 PM), stretched to fit
+    /// every block's rows, kept inside 0...23.
+    static func visibleHours(_ rows: [ClosedRange<Int>], base: ClosedRange<Int> = 7...22) -> ClosedRange<Int> {
+        var lo = base.lowerBound, hi = base.upperBound
+        for r in rows {
+            lo = min(lo, r.lowerBound)
+            hi = max(hi, r.upperBound)
+        }
+        lo = min(23, max(0, lo))
+        return lo...min(23, max(lo, hi))
+    }
+
     /// The days (start of day) an event touches among `days`.
     static func days(for start: Date, end: Date, among days: [Date], calendar: Calendar = .current) -> [Date] {
         days.map { calendar.startOfDay(for: $0) }
