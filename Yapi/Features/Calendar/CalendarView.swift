@@ -4,12 +4,16 @@ import SwiftData
 /// A calm week and month view he opens on purpose (sidebar, menu bar, or
 /// yapi://calendar). Never opens by itself. Clicking a day opens that day's
 /// timeline in Today. Habits show as a small repeat mark with how many were
-/// checked off, never as "missed".
+/// checked off, never as "missed". Mac Calendar events (and Google events
+/// Yapi already loaded) show read only, when he turned them on in Settings.
 struct CalendarView: View {
     @EnvironmentObject var appState: AppState
     @Query(filter: #Predicate<TaskItem> { !$0.isResting }, sort: \TaskItem.createdAt)
     private var tasks: [TaskItem]
     @Query(sort: \Habit.createdAt) private var habits: [Habit]
+    /// Optional, read-only, off by default (Settings).
+    @ObservedObject private var macCalendar = MacCalendarService.shared
+    @ObservedObject private var composio = ComposioCalendarService.shared
 
     @State private var anchor = Date()
 
@@ -20,13 +24,14 @@ struct CalendarView: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let byDay = tasksByDay()
+            let events = eventsByDay(appState.calendarMode == .month ? monthDays : weekDays)
             ScrollView {
                 VStack(alignment: .leading, spacing: DesignTokens.Spacing.lg) {
                     header
                     if appState.calendarMode == .month {
-                        monthGrid(byDay: byDay, now: context.date)
+                        monthGrid(byDay: byDay, events: events, now: context.date)
                     } else {
-                        WeekGrid(days: weekDays, byDay: byDay, habits: habits, now: context.date)
+                        WeekGrid(days: weekDays, byDay: byDay, events: events, habits: habits, now: context.date)
                     }
                     HabitListCard()
                 }
@@ -91,6 +96,28 @@ struct CalendarView: View {
         return out
     }
 
+    /// Read-only calendar events per day (Mac Calendar, plus Google events
+    /// already loaded for Today), the same meeting shown once.
+    private func eventsByDay(_ days: [Date]) -> [Date: [MacCalendarService.Event]] {
+        var out = macCalendar.events(in: days)
+        for day in days.map({ cal.startOfDay(for: $0) }) {
+            let google = composio.cachedEvents(on: day)
+            guard !google.isEmpty else { continue }
+            let merged = CalendarEventLayout.deduped((out[day] ?? []) + google) {
+                CalendarEventLayout.dedupeKey(title: $0.title, start: $0.start, isAllDay: $0.isAllDay)
+            }
+            out[day] = merged.sorted { CalendarEventLayout.ordered(($0.isAllDay, $0.start, $0.title), ($1.isAllDay, $1.start, $1.title)) }
+        }
+        return out
+    }
+
+    private var monthDays: [Date] {
+        let comps = cal.dateComponents([.year, .month], from: anchor)
+        let first = cal.date(from: comps) ?? cal.startOfDay(for: anchor)
+        let count = cal.range(of: .day, in: .month, for: first)?.count ?? 30
+        return (0..<count).compactMap { cal.date(byAdding: .day, value: $0, to: first) }
+    }
+
     private func mondayOfWeek(_ date: Date) -> Date {
         let start = cal.startOfDay(for: date)
         let weekday = cal.component(.weekday, from: start) // 1 = Sunday
@@ -105,7 +132,7 @@ struct CalendarView: View {
 
     // MARK: - Month
 
-    private func monthGrid(byDay: [Date: [TaskItem]], now: Date) -> some View {
+    private func monthGrid(byDay: [Date: [TaskItem]], events: [Date: [MacCalendarService.Event]], now: Date) -> some View {
         let comps = cal.dateComponents([.year, .month], from: anchor)
         let first = cal.date(from: comps) ?? cal.startOfDay(for: anchor)
         let count = cal.range(of: .day, in: .month, for: first)?.count ?? 30
@@ -127,6 +154,7 @@ struct CalendarView: View {
                     if let day {
                         MonthDayCell(day: day,
                                      tasks: byDay[cal.startOfDay(for: day)] ?? [],
+                                     events: events[cal.startOfDay(for: day)] ?? [],
                                      habits: habits.filter { $0.occurs(on: day) && !$0.isSkipped(on: day) },
                                      now: now)
                             .onTapGesture { appState.openDay(day) }
@@ -145,6 +173,7 @@ struct CalendarView: View {
 private struct MonthDayCell: View {
     let day: Date
     let tasks: [TaskItem]
+    let events: [MacCalendarService.Event]
     let habits: [Habit]
     let now: Date
     @State private var hovering = false
@@ -177,6 +206,17 @@ private struct MonthDayCell: View {
                 }
             }
             .frame(height: 8)
+            if !events.isEmpty {
+                // Read-only events from his calendars: a quiet count, no detail.
+                HStack(spacing: 3) {
+                    Image(systemName: "calendar")
+                        .font(.system(size: 8, weight: .bold))
+                    Text("\(events.count)")
+                        .font(.system(size: 9.5, weight: .medium, design: .rounded))
+                }
+                .foregroundStyle(DesignTokens.Colors.textSecondary.opacity(isPast ? 0.6 : 1))
+                .help(eventsHelp)
+            }
             if !habits.isEmpty {
                 HStack(spacing: 3) {
                     Image(systemName: "repeat")
@@ -203,8 +243,22 @@ private struct MonthDayCell: View {
         .onHover { hovering = $0 }
         .help(Copy.calendarOpenDay)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(Format.longDay(day)), \(tasks.count == 1 ? Copy.calendarDayOneTask : String(format: Copy.calendarDayTasks, tasks.count))")
+        .accessibilityLabel(accessibilityText)
         .accessibilityAddTraits(.isButton)
+    }
+
+    private var eventsHelp: String {
+        events.prefix(4).map { e in
+            e.isAllDay ? e.title : "\(Format.time(e.start)) \(e.title)"
+        }.joined(separator: "\n")
+    }
+
+    private var accessibilityText: String {
+        var parts = [Format.longDay(day), tasks.count == 1 ? Copy.calendarDayOneTask : String(format: Copy.calendarDayTasks, tasks.count)]
+        if !events.isEmpty {
+            parts.append(events.count == 1 ? Copy.calendarDayOneEvent : String(format: Copy.calendarDayEvents, events.count))
+        }
+        return parts.joined(separator: ", ")
     }
 }
 
@@ -213,6 +267,8 @@ private struct MonthDayCell: View {
 private struct WeekGrid: View {
     let days: [Date]
     let byDay: [Date: [TaskItem]]
+    /// Read-only events from his calendars, by start of day.
+    let events: [Date: [MacCalendarService.Event]]
     let habits: [Habit]
     let now: Date
     @EnvironmentObject var appState: AppState
@@ -231,6 +287,8 @@ private struct WeekGrid: View {
         let done: Bool
         var task: TaskItem? = nil
         var habit: Habit? = nil
+        /// A read-only calendar event: no done, no menu but "Open this day".
+        var event: MacCalendarService.Event? = nil
     }
 
     @Environment(\.modelContext) private var modelContext
@@ -251,6 +309,13 @@ private struct WeekGrid: View {
             out.append(Block(id: habit.id.uuidString, title: habit.title, start: at, end: at.addingTimeInterval(15 * 60),
                              color: DesignTokens.Colors.success, isHabit: true, done: habit.isDone(on: day), habit: habit))
         }
+        for event in events[cal.startOfDay(for: day)] ?? [] where !event.isAllDay {
+            guard let part = CalendarEventLayout.clamp(start: event.start, end: event.end, to: day, calendar: cal) else { continue }
+            // Short or zero-length events still get a readable block.
+            let end = max(part.end, part.start.addingTimeInterval(15 * 60))
+            out.append(Block(id: "event-\(event.id)", title: event.title, start: part.start, end: end,
+                             color: event.color, isHabit: false, done: false, event: event))
+        }
         return out.sorted { $0.start < $1.start }
     }
 
@@ -259,10 +324,14 @@ private struct WeekGrid: View {
         let title: String
         let isHabit: Bool
         let done: Bool
+        var eventColor: Color? = nil
     }
 
     private func untimed(on day: Date) -> [Untimed] {
         var out: [Untimed] = []
+        for event in events[cal.startOfDay(for: day)] ?? [] where event.isAllDay {
+            out.append(Untimed(id: "event-\(event.id)", title: event.title, isHabit: false, done: false, eventColor: event.color))
+        }
         for habit in habits where habit.occurs(on: day) && habit.recurrence.time(on: day) == nil {
             out.append(Untimed(id: habit.id.uuidString, title: habit.title, isHabit: true, done: habit.isDone(on: day)))
         }
@@ -304,9 +373,9 @@ private struct WeekGrid: View {
                         let items = untimed(on: day)
                         ForEach(Array(items.prefix(3))) { item in
                             HStack(spacing: 3) {
-                                Image(systemName: item.isHabit ? (item.done ? "checkmark.circle.fill" : "repeat") : (item.done ? "checkmark" : "circle"))
+                                Image(systemName: item.eventColor != nil ? "calendar" : (item.isHabit ? (item.done ? "checkmark.circle.fill" : "repeat") : (item.done ? "checkmark" : "circle")))
                                     .font(.system(size: 7, weight: .bold))
-                                    .foregroundStyle(item.isHabit ? DesignTokens.Colors.success : DesignTokens.Colors.textTertiary)
+                                    .foregroundStyle(item.eventColor ?? (item.isHabit ? DesignTokens.Colors.success : DesignTokens.Colors.textTertiary))
                                 Text(item.title)
                                     .font(.system(size: 10, design: .rounded))
                                     .lineLimit(1)
@@ -386,7 +455,10 @@ private struct WeekGrid: View {
     /// Quick done / not done / tomorrow, right on the grid. No shame either way.
     @ViewBuilder
     private func blockMenu(_ block: Block, day: Date) -> some View {
-        if let task = block.task {
+        if block.event != nil {
+            // Read only: Yapi never changes his calendar events.
+            EmptyView()
+        } else if let task = block.task {
             Button(task.completed ? Copy.calendarNotDone : Copy.calendarDone) {
                 if task.completed {
                     task.reopen()
@@ -417,6 +489,10 @@ private struct WeekGrid: View {
             if block.isHabit {
                 Image(systemName: block.done ? "checkmark.circle.fill" : "repeat")
                     .font(.system(size: 7, weight: .bold))
+            } else if block.event != nil {
+                Image(systemName: "calendar")
+                    .font(.system(size: 7, weight: .bold))
+                    .foregroundStyle(block.color)
             }
             Text(block.title)
                 .font(.system(size: 10, weight: .medium, design: .rounded))
@@ -427,10 +503,13 @@ private struct WeekGrid: View {
         .padding(.horizontal, 4)
         .padding(.vertical, 2)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(block.color.opacity(block.done ? 0.08 : 0.2), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .background(block.color.opacity(block.done ? 0.08 : (block.event != nil ? 0.12 : 0.2)), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 4, style: .continuous)
                 .strokeBorder(block.color.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: block.isHabit ? [2, 2] : []))
         )
+        .help(block.event.map { e in
+            String(format: Copy.macCalendarRange, Format.time(e.start), Format.time(e.end), e.calendarName)
+        } ?? block.title)
     }
 }
