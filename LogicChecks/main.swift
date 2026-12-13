@@ -402,6 +402,59 @@ check(MethodsLogic.scheduleLine(schedule: "Every morning", anchor: "After I make
 check(MethodsLogic.scheduleLine(schedule: "Every morning", anchor: "I brush my teeth") == "Every morning, after I brush my teeth", "anchor without After")
 check(MethodsLogic.scheduleLine(schedule: "Every day", anchor: "  ") == "Every day", "no anchor")
 
+// MARK: Learning real durations (DurationLearning)
+var durCal = Calendar(identifier: .gregorian)
+durCal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+let durMonday = durCal.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 10, minute: 0))!
+let durWednesday = durCal.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 10, minute: 0))!
+check(durCal.component(.weekday, from: durMonday) == 2, "2026-11-30 is a Monday")
+check(DurationLearning.actualMinutes(guessedAt: durMonday, completedAt: durWednesday, focusSeconds: 22 * 60, calendar: durCal) == 22,
+      "22 focus minutes beat a 3-day wall clock")
+check(DurationLearning.actualMinutes(guessedAt: durMonday, completedAt: durWednesday, focusSeconds: 0, calendar: durCal) == nil,
+      "Monday guess finished Wednesday with no focus gives nil")
+check(DurationLearning.actualMinutes(guessedAt: durMonday, completedAt: durMonday.addingTimeInterval(40 * 60), focusSeconds: 0, calendar: durCal) == 40,
+      "same-day 40 minutes with no focus uses the wall clock")
+let durLate = durCal.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 23, minute: 30))!
+check(DurationLearning.actualMinutes(guessedAt: durLate, completedAt: durLate.addingTimeInterval(60 * 60), focusSeconds: 0, calendar: durCal) == nil,
+      "an hour across midnight is not the same day")
+check(DurationLearning.actualMinutes(guessedAt: durMonday, completedAt: durMonday.addingTimeInterval(5 * 3600), focusSeconds: 0, calendar: durCal) == nil,
+      "over 4 hours on one day gives nil")
+check(DurationLearning.actualMinutes(guessedAt: nil, completedAt: durMonday, focusSeconds: 0, calendar: durCal) == nil,
+      "no guess and no focus gives nil")
+let durSpans = [
+    DurationLearning.FocusSpan(start: durMonday.addingTimeInterval(-7200), end: durMonday.addingTimeInterval(-6000), seconds: 1200),
+    DurationLearning.FocusSpan(start: durMonday.addingTimeInterval(3600), end: durMonday.addingTimeInterval(4800), seconds: 1200),
+    DurationLearning.FocusSpan(start: durMonday.addingTimeInterval(7200), end: nil, seconds: 0)
+]
+check(DurationLearning.focusSeconds(durSpans, since: durMonday, now: durMonday.addingTimeInterval(7800)) == 1800,
+      "focus since the guess: 20 min done plus 10 min running")
+check(DurationLearning.focusSeconds(durSpans, since: nil, now: durMonday.addingTimeInterval(7 * 86400)) == 2400,
+      "a session left running for days is not counted")
+let durMedian = DurationLearning.medianRatio([1.0, 1.1, 10])
+check(durMedian != nil && abs(durMedian! - 1.1) < 0.0001, "median of ratios [1.0, 1.1, 10] is 1.1")
+check(DurationLearning.medianRatio([]) == nil, "no ratios, no median")
+let durOutlier = MethodsLogic.estimateInsight(from: [
+    MethodsLogic.EstimateRecord(estimated: 30, actual: 30, date: durMonday),
+    MethodsLogic.EstimateRecord(estimated: 30, actual: 33, date: durMonday),
+    MethodsLogic.EstimateRecord(estimated: 30, actual: 2880, date: durMonday),
+    MethodsLogic.EstimateRecord(estimated: 30, actual: 0, date: durMonday)
+])
+check(durOutlier?.ratioText == Copy.estimateRatioAbout && durOutlier?.totalEstimates == 3,
+      "one outlier does not flip the insight, and a missing actual is ignored")
+let durKey = DurationLearning.kindKey(title: "Call mom about Sunday", folder: "Relationships")
+check(durKey == "call|relationships", "kind key: \(durKey ?? "nil")")
+check(DurationLearning.kindKey(title: "I'll need to call dad", folder: "Relationships") == durKey, "filler words skipped")
+check(DurationLearning.kindKey(title: "\u{092E}\u{093E}\u{0901} \u{0915}\u{094B} \u{092B}\u{093C}\u{094B}\u{0928}", folder: nil) == nil, "non-Latin title gives nil")
+check(DurationLearning.kindKey(title: "Write intro", folder: nil) == "write|", "no folder")
+let durHistory = [20, 23, 30].map { DurationLearning.Sample(key: "write|work", minutes: $0) }
+check(DurationLearning.suggestedMinutes(key: "write|work", history: Array(durHistory.prefix(2))) == nil, "two samples give no suggestion")
+check(DurationLearning.suggestedMinutes(key: "write|work", history: durHistory) == 25, "samples [20, 23, 30] suggest 25")
+check(DurationLearning.suggestedMinutes(key: "call|work", history: durHistory) == nil, "other kinds don't count")
+check(DurationLearning.suggestedMinutes(key: "write|work", history: [400, 500, 600].map { DurationLearning.Sample(key: "write|work", minutes: $0) }) == 180,
+      "suggestion kept to 180")
+check(DurationLearning.suggestedMinutes(key: "write|work", history: [1, 2, 2].map { DurationLearning.Sample(key: "write|work", minutes: $0) }) == 5,
+      "suggestion at least 5")
+
 // Schema 1 backups still import (no methods fields at all)
 let v1JSON = """
 {"schemaVersion":1,"app":"Yapi","appVersion":"1.0","exportedAt":"2026-12-01T05:00:00Z",

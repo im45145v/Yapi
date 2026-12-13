@@ -39,8 +39,14 @@ struct EstimateEntryView: View {
     var onEstimate: (Int) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
     @State private var minutes = 30
+    /// His own finished tasks with a real time, for "Similar tasks took about".
+    @Query(filter: #Predicate<TaskItem> { $0.completed && $0.actualMinutes > 0 })
+    private var finished: [TaskItem]
 
     var body: some View {
+        // Only a suggestion he can tap; nothing is set on the task by itself.
+        let suggestion = TaskItem.suggestedMinutes(for: task.title, folder: task.inferredFolder, among: finished)
+
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
             Text(Copy.estimatePrompt)
                 .font(DesignTokens.Typography.title3)
@@ -56,6 +62,17 @@ struct EstimateEntryView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             Stepper(String(format: Copy.estimateMinutes, minutes), value: $minutes, in: 5...180, step: 5)
+            if let suggestion {
+                HStack(spacing: DesignTokens.Spacing.sm) {
+                    Text(String(format: Copy.durationSimilarTook, suggestion))
+                        .font(DesignTokens.Typography.callout)
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    Spacer()
+                    Button(Copy.durationUseSuggestion) { minutes = suggestion }
+                        .buttonStyle(SoftButtonStyle())
+                        .disabled(minutes == suggestion)
+                }
+            }
             Text(Copy.estimateInsightNote)
                 .font(DesignTokens.Typography.caption)
                 .foregroundStyle(DesignTokens.Colors.textTertiary)
