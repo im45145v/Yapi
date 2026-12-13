@@ -1204,5 +1204,27 @@ do {
     check(!FocusClock.canResumeAfterUndo(sessionGone: false, sessionOpen: true, otherRunning: false), "fx3: an open session is left alone")
 }
 
+// MARK: Saved tasks could not be opened (StoreFailureLogic)
+do {
+    let seFolder = "/Users/me/Library/Containers/com.yapi.Yapi/Data/Library/Application Support"
+    let seStore = seFolder + "/default.store"
+    check(StoreFailureLogic.itemToReveal(storePath: seStore, exists: { _ in true }) == seStore, "se: the store file is selected when it is there")
+    check(StoreFailureLogic.itemToReveal(storePath: seStore, exists: { $0 == seFolder || $0 == "/" }) == seFolder, "se: a missing file shows its folder")
+    check(StoreFailureLogic.itemToReveal(storePath: seStore, exists: { $0 == "/Users/me" || $0 == "/" }) == "/Users/me", "se: else the nearest folder that exists")
+    check(StoreFailureLogic.itemToReveal(storePath: seStore, exists: { _ in false }) == "/", "se: nothing there, the top folder")
+    check(StoreFailureLogic.itemToReveal(storePath: "", exists: { _ in true }) == "/", "se: an empty path never loops")
+    var seAsked: [String] = []
+    _ = StoreFailureLogic.itemToReveal(storePath: seStore, exists: { seAsked.append($0); return false })
+    check(seAsked.first == seStore && seAsked.count < 20, "se: walks up a few steps and stops")
+
+    check(StoreFailureLogic.details(localized: "The file couldn't be opened.", debug: "SwiftDataError(loadIssueModelContainer)")
+          == "The file couldn't be opened.\nSwiftDataError(loadIssueModelContainer)", "se: both lines when the debug text adds something")
+    check(StoreFailureLogic.details(localized: "  Same text \n", debug: "Same text") == "Same text", "se: no repeated line")
+    check(StoreFailureLogic.details(localized: "", debug: "Only debug") == "Only debug", "se: debug text alone")
+    check(StoreFailureLogic.details(localized: "Short", debug: "") == "Short", "se: localized text alone")
+    let seLong = StoreFailureLogic.details(localized: String(repeating: "x", count: 2000), debug: "", limit: 100)
+    check(seLong.count == 100 && seLong.hasSuffix("..."), "se: long text is cut to the limit")
+}
+
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
