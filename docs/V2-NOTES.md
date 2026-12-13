@@ -757,3 +757,54 @@ What to check on a Mac:
 - Sidebar and Patterns show the tally after the first launch, matching the
   finished tasks; reopen and finish a task again and the count stays the same.
 - Idle line under the pet changes the next day.
+
+## Corrections teach the folder guess (13 Dec 2026, branch yapi-v2-folder-learning). NOT Mac-compiled yet
+
+From the research brief (section 7): "Seed the parser with these keywords and
+let corrections teach it locally."
+
+- New `Yapi/Core/Folders/FolderLearning.swift` (Foundation only, in
+  LogicChecks). When he puts a task in another folder than the guess, each
+  meaningful word of the title gets one vote for the chosen folder.
+  Meaningful: lowercased, punctuation gone, 3+ letters, no numbers, no stop
+  or time words, and not already one of a folder's own words.
+- Stored in UserDefaults `yapi.folderLearning.v1` as JSON text:
+  word -> [folder key: votes]. Folder key: `m:<modelKey>` for the default
+  folders (survives renames), `n:<lowercased name>` for his own. Renaming his
+  own folder moves its votes; removing any folder drops them; keys of folders
+  that are gone are ignored anyway. At most 500 words, least used pruned
+  first. Being plain text under `yapi.`, it goes into backups like other
+  settings. "Delete all" forgets it.
+- Where it learns: the folder chip in capture (only when he picked a folder
+  different from what the chip showed before his first pick, recorded at
+  save), and a new "Move to folder" submenu in the shared task right-click
+  menu (Today, List). A move also marks the task as his edit, so a late
+  on-device refine doesn't move it back.
+- Where it suggests: `RuleBasedParser.parseNow`, after explicit keywords. A
+  folder's own words always win. Otherwise the summed votes suggest a folder
+  only with at least 2 votes and at least twice the runner up; a tie or an
+  Inbox lead suggests nothing. The chip stays soft. The learned folder is the
+  rules folder, so `ParseMerger` treats it exactly like a keyword guess (the
+  on-device model may still change a default folder, as before; his own
+  folders stay). ParseMerger itself is unchanged apart from a comment.
+- Settings > Folders: "Yapi has learned N words from your changes" and a
+  "Forget what it learned" button (clears the key; folders and their words
+  stay).
+- No SwiftData model changes.
+
+What to check on a Mac:
+- Build; LogicChecks `fl:` lines pass.
+- Capture "buy groceries", change the folder chip to Relationships, save. Do
+  the same with "groceries for the week". Capture "groceries list": the chip
+  now shows Relationships (with the on-device model on, it may still pick
+  another default folder).
+- Capture "groceries for the hackathon": Friends (the folder's own word wins).
+- Right-click a task on Today and in List: "Move to folder" lists the
+  folders, the current one greyed out. Move one and check the task's folder
+  changes right away and stays after a minute.
+- Settings > Folders shows the learned word count, updating while Settings
+  is open after a capture; "Forget what it learned" sets it back to the
+  empty line and the button greys out.
+- Make your own folder "Gym", move "treadmill session" there twice, then
+  rename the folder to "Fitness": "treadmill" now suggests Fitness. Remove
+  it: "treadmill" suggests nothing.

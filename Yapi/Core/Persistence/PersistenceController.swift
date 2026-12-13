@@ -105,6 +105,7 @@ final class PersistenceController {
         try context.delete(model: Folder.self)
         try context.save()
         JournalStorage.deleteAllAudio()
+        FolderLearning.forget() // words learned from task titles go with the tasks
         try seedDefaultFolders(to: container)
         FolderStore.prepare(container: container)
     }
