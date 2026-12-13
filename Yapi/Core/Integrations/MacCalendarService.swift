@@ -50,9 +50,31 @@ final class MacCalendarService: ObservableObject {
 
     /// Events touching that day, sorted, all-day first. Empty when off.
     func events(on day: Date, calendar: Calendar = .current) -> [Event] {
-        guard canRead else { return [] }
         let start = calendar.startOfDay(for: day)
-        guard let end = calendar.date(byAdding: .day, value: 1, to: start) else { return [] }
+        return events(in: [start], calendar: calendar)[start] ?? []
+    }
+
+    /// Events for several days with one read of the store, keyed by start of
+    /// day. An event across midnight is listed on every day it touches.
+    /// Empty when off.
+    func events(in days: [Date], calendar: Calendar = .current) -> [Date: [Event]] {
+        guard canRead, !days.isEmpty else { return [:] }
+        let starts = days.map { calendar.startOfDay(for: $0) }
+        guard let first = starts.min(), let last = starts.max() else { return [:] }
+        let end = CalendarEventLayout.bounds(of: last, calendar: calendar).end
+        var out: [Date: [Event]] = [:]
+        for event in read(from: first, to: end) {
+            for day in CalendarEventLayout.days(for: event.start, end: event.end, among: starts, calendar: calendar) {
+                out[day, default: []].append(event)
+            }
+        }
+        for key in out.keys {
+            out[key]?.sort { CalendarEventLayout.ordered(($0.isAllDay, $0.start, $0.title), ($1.isAllDay, $1.start, $1.title)) }
+        }
+        return out
+    }
+
+    private func read(from start: Date, to end: Date) -> [Event] {
         let predicate = store.predicateForEvents(withStart: start, end: end, calendars: nil)
         return store.events(matching: predicate).compactMap { e -> Event? in
             guard let s = e.startDate, let en = e.endDate else { return nil }
@@ -64,10 +86,6 @@ final class MacCalendarService: ObservableObject {
                 start: s, end: en, isAllDay: e.isAllDay,
                 calendarName: name, color: color
             )
-        }
-        .sorted { a, b in
-            if a.isAllDay != b.isAllDay { return a.isAllDay }
-            return a.start < b.start
         }
     }
 }
