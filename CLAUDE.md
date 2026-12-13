@@ -71,3 +71,9 @@ with a "Check on a Mac" list of the clicks a person should try.
 - `.claude/agents/adhd-ux-reviewer.md`: reviews a diff against the principles above. Use it before opening a PR that touches UI or copy.
 - `.claude/agents/ci-fixer.md`: reads failed Checks logs and makes the smallest fix.
 - `.claude/skills/yapi-feature/SKILL.md`: the step-by-step for adding a feature end to end.
+- `.claude/agents/integration-reviewer.md`: read-only bug review of a batch of merges, for bugs between features.
+- `.claude/agents/runtime-safety-reviewer.md`: read-only hunt for crashes CI cannot see (predicates, deleted models, threading).
+- `.claude/skills/swiftdata-safety/SKILL.md`: rules for models, predicates, held references and wipes.
+- `.claude/skills/merge-train/SKILL.md`: merging several PRs into yapi-v2 one at a time.
+- `scripts/agent/`: `pr-status.sh` (checks per PR) and `update-branch.sh` (bring yapi-v2 into a PR branch and resolve the usual conflicts).
+- `docs/MAC-CHECKS.md`: the clicks to try on a Mac, newest behaviour only.
