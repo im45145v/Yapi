@@ -32,6 +32,7 @@ jobs:
         run: |
           set -o pipefail
           bash LogicChecks/run.sh 2>&1 | tee logic.log
+          grep -q "ALL PASSED" logic.log
       - name: Point at failures
         if: failure()
         run: |
@@ -59,8 +60,8 @@ jobs:
       - name: Run LogicChecks on macOS
         run: |
           set -o pipefail
-          bash LogicChecks/run.sh 2>&1 | tee logic-mac.log | grep -E "error:|FAIL|FAILED|passed" || true
-          ! grep -qE "error:|FAILED" logic-mac.log
+          bash LogicChecks/run.sh 2>&1 | tee logic-mac.log | grep -E "error:|FAIL|PASSED" || true
+          grep -q "ALL PASSED" logic-mac.log
       - name: Build Yapi (Debug, unsigned)
         run: |
           set -o pipefail
