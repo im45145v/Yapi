@@ -767,3 +767,17 @@ extension Copy {
     static let menuBarFocusTimeUp = "Time's up"
     static let menuBarFocusTen = "10 min on this"
 }
+
+// MARK: - Get ready line (next calendar event, menu bar window)
+
+extension Copy {
+    static let getReadyInLine = "Get ready for %@ in %@"
+    static let getReadyNowLine = "Time to get ready for %@"
+    static let getReadyStartsInLine = "%@ starts in %@"
+    static let getReadyStartsMomentLine = "%@ starts in a moment"
+    static let getReadyLineHelp = "From your Mac Calendar. Starts at %@."
+    static let getReadySettingToggle = "Show when to get ready for my next event"
+    static let getReadySettingNote = "Off by default. One quiet line in the menu bar window counts down to the moment to get ready for your next timed event today, then to its start. No alerts."
+    static let getReadyMinutesLabel = "Get ready time"
+    static let getReadyMinutesChoice = "%d minutes before"
+}

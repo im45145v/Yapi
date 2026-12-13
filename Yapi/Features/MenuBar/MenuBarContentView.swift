@@ -32,6 +32,8 @@ struct MenuBarContentView: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var companion: CompanionService
     @AppStorage(CompanionService.enabledKey) private var showPet = true
+    @AppStorage(GetReadyLogic.enabledKey) private var getReadyOn = false
+    @AppStorage(GetReadyLogic.minutesKey) private var getReadyMinutes = GetReadyLogic.defaultMinutes
 
     @Query(filter: #Predicate<TaskItem> { !$0.completed && !$0.isResting },
            sort: \TaskItem.scheduledTime)
@@ -79,6 +81,9 @@ struct MenuBarContentView: View {
         let current = ranking.currentTask(in: openTasks, now: now)
         let next = ranking.nextTask(in: openTasks, now: now)
         let focusing = appState.activeFocusSession
+        let ready = getReadyAnchor(now: now)
+        let shownNextStart: Date? = (next?.id != focusing?.task?.id) ? next?.scheduledTime : nil
+        let readyFirst = ready.map { GetReadyLogic.goesBeforeNext($0, nextStart: shownNextStart) } ?? false
 
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
@@ -112,9 +117,11 @@ struct MenuBarContentView: View {
                 } else if let current {
                     anchorLine(label: Copy.menuBarNowLabel, task: current, now: now, isNow: true)
                 }
+                if let ready, readyFirst { getReadyLine(ready) }
                 if let next, next.id != focusing?.task?.id {
                     anchorLine(label: Copy.menuBarNextLabel, task: next, now: now, isNow: false)
                 }
+                if let ready, !readyFirst { getReadyLine(ready) }
                 if focusing == nil && current == nil && next == nil, let loose = anyTimeTask(now: now) {
                     anchorLine(label: Copy.menuBarAnyTimeLabel, task: loose, now: now, isNow: false)
                 }
@@ -124,7 +131,7 @@ struct MenuBarContentView: View {
                         .foregroundStyle(DesignTokens.Colors.success)
                         .transition(.opacity)
                 }
-                if focusing == nil && current == nil && next == nil && anyTimeTask(now: now) == nil && justDone == nil {
+                if focusing == nil && current == nil && next == nil && anyTimeTask(now: now) == nil && justDone == nil && ready == nil {
                     Text(Copy.menuBarNoTasks)
                         .font(DesignTokens.Typography.caption)
                         .foregroundStyle(DesignTokens.Colors.textSecondary)
@@ -243,6 +250,36 @@ struct MenuBarContentView: View {
                     .tint(DesignTokens.Colors.accent)
             }
         }
+    }
+
+    // MARK: - Get ready
+
+    /// The next timed Mac Calendar event today, when he turned the line on.
+    /// Reads only what the Mac Calendar setting already allows; never asks
+    /// for access and never opens anything.
+    private func getReadyAnchor(now: Date) -> GetReadyLogic.Anchor? {
+        guard getReadyOn else { return nil }
+        let events = MacCalendarService.shared.events(on: now).map {
+            GetReadyLogic.Event(title: $0.title, start: $0.start, end: $0.end, isAllDay: $0.isAllDay)
+        }
+        return GetReadyLogic.anchor(now: now, events: events, getReadyMinutes: getReadyMinutes)
+    }
+
+    /// One quiet line: "Get ready for Dentist in 25m", then "Dentist starts in 6m".
+    private func getReadyLine(_ anchor: GetReadyLogic.Anchor) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "calendar")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(DesignTokens.Colors.textTertiary)
+            Text(GetReadyLogic.line(for: anchor))
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 0)
+        }
+        .frame(height: 18)
+        .help(String(format: Copy.getReadyLineHelp, Format.time(anchor.event.start)))
     }
 
     /// Done, 10 minutes on it, and Later, right in the menu bar. No need to open Today.
