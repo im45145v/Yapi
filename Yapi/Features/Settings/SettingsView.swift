@@ -54,6 +54,7 @@ struct SettingsView: View {
             
             GentleRemindersSettingsSection()
 
+            FirstThingSettingsSection()
             CueNudgeSettingsSection()
 
             Section(Copy.settingsVoice) {
@@ -451,16 +452,23 @@ struct GentleRemindersSettingsSection: View {
     }
 }
 
-/// When / I'll plans that fire on their cue: "When I open Xcode" nudges
-/// once when Xcode comes to the front. Off by default.
-struct CueNudgeSettingsSection: View {
-    @AppStorage(CueWatcher.enabledKey) private var nudgeOnAppOpen = false
+/// Tomorrow's first thing, picked in the evening from the menu bar. Off by
+/// default. No notification: the row only shows when he opens the menu bar.
+struct FirstThingSettingsSection: View {
+    @AppStorage(FirstThingLogic.enabledKey) private var enabled = false
+    @AppStorage(FirstThingLogic.eveningHourKey) private var eveningHour = FirstThingLogic.defaultEveningHour
 
     var body: some View {
-        Section(Copy.cueNudgeTitle) {
-            Toggle(Copy.cueNudgeToggle, isOn: $nudgeOnAppOpen)
-                .onChange(of: nudgeOnAppOpen) { _, _ in CueWatcher.shared.syncWithSetting() }
-            Text(Copy.cueNudgeNote)
+        Section(Copy.firstThingSettingsSection) {
+            Toggle(Copy.firstThingSettingsToggle, isOn: $enabled)
+            if enabled {
+                Picker(Copy.firstThingSettingsFrom, selection: $eveningHour) {
+                    ForEach(FirstThingLogic.eveningHours, id: \.self) { h in
+                        Text(GentleRemindersSettingsSection.hourText(h)).tag(h)
+                    }
+                }
+            }
+            Text(Copy.firstThingSettingsNote)
                 .font(DesignTokens.Typography.caption)
                 .foregroundStyle(DesignTokens.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -637,6 +645,23 @@ struct BackupImportSheet: View {
         GridRow {
             Text(label).font(DesignTokens.Typography.callout)
             Text("\(n)").font(DesignTokens.Typography.callout).monospacedDigit()
+        }
+    }
+}
+
+/// When / I'll plans that fire on their cue: "When I open Xcode" nudges
+/// once when Xcode comes to the front. Off by default.
+struct CueNudgeSettingsSection: View {
+    @AppStorage(CueWatcher.enabledKey) private var nudgeOnAppOpen = false
+
+    var body: some View {
+        Section(Copy.cueNudgeTitle) {
+            Toggle(Copy.cueNudgeToggle, isOn: $nudgeOnAppOpen)
+                .onChange(of: nudgeOnAppOpen) { _, _ in CueWatcher.shared.syncWithSetting() }
+            Text(Copy.cueNudgeNote)
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

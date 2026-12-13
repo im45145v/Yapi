@@ -33,6 +33,20 @@ final class RankingService {
         )
     }
 
+    /// Up to three tasks to offer as tomorrow's first thing, best first.
+    /// Ranked as of the start of `day` (the day the pick is for), so a task
+    /// on that day counts as due then. Completed and resting tasks are left out.
+    func firstThingSuggestions(in tasks: [TaskItem], for day: Date, calendar: Calendar = .current) -> [TaskItem] {
+        let start = calendar.startOfDay(for: day)
+        var byID: [UUID: TaskItem] = [:]
+        for task in tasks where byID[task.id] == nil { byID[task.id] = task }
+        let choices: [FirstThingChoice] = byID.values.map { (task: TaskItem) -> FirstThingChoice in
+            FirstThingChoice(candidate: candidate(for: task, now: start, calendar: calendar),
+                             completed: task.completed || task.isResting)
+        }
+        return FirstThingLogic.suggestions(choices).compactMap { byID[$0] }
+    }
+
     func score(_ task: TaskItem, now: Date = Date()) -> Double {
         candidate(for: task, now: now).score
     }

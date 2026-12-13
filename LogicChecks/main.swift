@@ -1002,6 +1002,73 @@ check(FolderLearning.summary(count: 2) == "Yapi has learned 2 words from your ch
 check(FolderLearning.summary(count: 1) == "Yapi has learned 1 word from your changes", "fl: one word")
 check(FolderLearning.summary(count: 0) == Copy.folderLearningNone, "fl: nothing learned yet")
 
+// Tomorrow's first thing (FirstThingLogic). Days in IST; 00:00 to 04:00 is still "tonight".
+var ftCal = Calendar(identifier: .gregorian)
+ftCal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+func ftDate(_ month: Int, _ day: Int, _ hour: Int, _ minute: Int = 0, year: Int = 2026) -> Date {
+    ftCal.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))!
+}
+func ftRow(_ now: Date, enabled: Bool = true, hour: Int = 20, picked: String? = nil, dismissed: String? = nil) -> Bool {
+    FirstThingLogic.shouldShowEveningRow(enabled: enabled, eveningHour: hour, pickedForDay: picked, dismissedEvening: dismissed, now: now, calendar: ftCal)
+}
+let ftEve1959 = ftDate(12, 8, 19, 59)
+let ftEve2000 = ftDate(12, 8, 20, 0)
+let ftEve2100 = ftDate(12, 8, 21, 0)
+let ftNight0030 = ftDate(12, 9, 0, 30)
+let ftNight0359 = ftDate(12, 9, 3, 59)
+let ftMorning0400 = ftDate(12, 9, 4, 0)
+let ftDay1000 = ftDate(12, 9, 10, 0)
+check(FirstThingLogic.dayString(ftDate(1, 5, 9, year: 2027), calendar: ftCal) == "2027-01-05", "first thing: day strings are zero padded")
+check(!ftRow(ftEve1959), "first thing: no evening row at 7:59 PM")
+check(ftRow(ftEve2000), "first thing: evening row at 8:00 PM")
+check(!ftRow(ftEve2100, enabled: false), "first thing: off by default means no row")
+check(!ftRow(ftEve2100, hour: 22) && ftRow(ftDate(12, 8, 22, 0), hour: 22), "first thing: a later evening hour waits until then")
+check(!ftRow(ftDate(12, 8, 16, 59), hour: 3) && ftRow(ftDate(12, 8, 17, 0), hour: 3), "first thing: an hour outside 5 PM to 11 PM is kept to 5 PM")
+check(!ftRow(ftDay1000) && !ftRow(ftMorning0400), "first thing: no row in the morning or day")
+check(ftRow(ftNight0030), "first thing: 00:30 still counts as tonight, so the row can show")
+check(FirstThingLogic.pickDayString(now: ftEve2100, calendar: ftCal) == "2026-12-09", "first thing: a 9 PM pick is for tomorrow")
+check(FirstThingLogic.pickDayString(now: ftNight0030, calendar: ftCal) == "2026-12-09", "first thing: a 00:30 pick is for the same day")
+check(FirstThingLogic.pickDayString(now: ftNight0359, calendar: ftCal) == "2026-12-09", "first thing: 03:59 is still the evening before")
+check(FirstThingLogic.pickDayString(now: ftMorning0400, calendar: ftCal) == "2026-12-10", "first thing: from 04:00 a pick is for the next day")
+check(FirstThingLogic.eveningString(now: ftNight0030, calendar: ftCal) == "2026-12-08", "first thing: 00:30 belongs to the evening before")
+check(FirstThingLogic.pickDayString(now: ftDate(12, 31, 21), calendar: ftCal) == "2027-01-01", "first thing: New Year's Eve pick is for 1 Jan")
+check(!ftRow(ftEve2100, picked: "2026-12-09") && !ftRow(ftNight0030, picked: "2026-12-09"), "first thing: row hides once tomorrow is picked, also after midnight")
+check(ftRow(ftEve2100, picked: "2026-12-08"), "first thing: an old pick never blocks tonight's row")
+check(!ftRow(ftEve2100, dismissed: "2026-12-08") && !ftRow(ftNight0030, dismissed: "2026-12-08"), "first thing: Not now hides it for the rest of the evening")
+check(ftRow(ftDate(12, 9, 20, 0), dismissed: "2026-12-08"), "first thing: Not now is forgotten by the next evening")
+check(!FirstThingLogic.isPickActive(forDay: "2026-12-09", taskIsOpen: true, now: ftEve2100, calendar: ftCal), "first thing: a pick for tomorrow is not shown tonight")
+check(FirstThingLogic.isPickActive(forDay: "2026-12-09", taskIsOpen: true, now: ftDate(12, 9, 0, 0), calendar: ftCal), "first thing: active from midnight")
+check(FirstThingLogic.isPickActive(forDay: FirstThingLogic.pickDayString(now: ftNight0030, calendar: ftCal), taskIsOpen: true, now: ftNight0030, calendar: ftCal), "first thing: a 00:30 pick is active right away")
+check(FirstThingLogic.isPickActive(forDay: "2026-12-09", taskIsOpen: true, now: ftDate(12, 9, 23, 59), calendar: ftCal), "first thing: active until the day ends")
+check(!FirstThingLogic.isPickActive(forDay: "2026-12-09", taskIsOpen: true, now: ftDate(12, 10, 0, 0), calendar: ftCal), "first thing: gone when the day rolls over")
+check(!FirstThingLogic.isPickActive(forDay: "2026-12-09", taskIsOpen: false, now: ftDay1000, calendar: ftCal), "first thing: a done task is not shown")
+check(!FirstThingLogic.isPickActive(forDay: nil, taskIsOpen: true, now: ftDay1000, calendar: ftCal) && !FirstThingLogic.isPickActive(forDay: "", taskIsOpen: true, now: ftDay1000, calendar: ftCal), "first thing: no pick shows nothing")
+check(!FirstThingLogic.shouldClear(forDay: "2026-12-09", hasTaskID: true, taskIsOpen: true, now: ftEve2100, calendar: ftCal), "first thing: tonight's pick for tomorrow stays")
+check(!FirstThingLogic.shouldClear(forDay: "2026-12-09", hasTaskID: true, taskIsOpen: true, now: ftDay1000, calendar: ftCal), "first thing: today's open pick stays")
+check(FirstThingLogic.shouldClear(forDay: "2026-12-09", hasTaskID: true, taskIsOpen: false, now: ftDay1000, calendar: ftCal), "first thing: cleared after completion")
+check(FirstThingLogic.shouldClear(forDay: "2026-12-09", hasTaskID: true, taskIsOpen: true, now: ftDate(12, 10, 0, 1), calendar: ftCal), "first thing: cleared when the day passes")
+check(FirstThingLogic.shouldClear(forDay: "2026-12-31", hasTaskID: true, taskIsOpen: true, now: ftDate(1, 1, 9, year: 2027), calendar: ftCal), "first thing: cleared across the new year")
+check(FirstThingLogic.shouldClear(forDay: nil, hasTaskID: true, taskIsOpen: true, now: ftDay1000, calendar: ftCal) && !FirstThingLogic.shouldClear(forDay: nil, hasTaskID: false, taskIsOpen: false, now: ftDay1000, calendar: ftCal), "first thing: a half-stored pick clears, nothing stored stays")
+var ftUTC = Calendar(identifier: .gregorian)
+ftUTC.timeZone = TimeZone(identifier: "UTC")!
+let ftInstant = ISO8601DateFormatter().date(from: "2026-12-08T20:00:00Z")! // 01:30 IST on the 9th
+check(FirstThingLogic.pickDayString(now: ftInstant, calendar: ftCal) == "2026-12-09" && FirstThingLogic.pickDayString(now: ftInstant, calendar: ftUTC) == "2026-12-09", "first thing: days follow the calendar passed in (IST late night, UTC evening)")
+check(FirstThingLogic.eveningString(now: ftInstant, calendar: ftCal) == "2026-12-08" && FirstThingLogic.dayString(ftInstant, calendar: ftCal) == "2026-12-09", "first thing: IST 01:30 is the 9th, evening of the 8th")
+
+let ftDone = FirstThingChoice(candidate: ReturnCandidate(id: UUID(), dayOffset: 0, hasPeople: true, daysSinceTouched: 0, returnCount: 4, createdAt: ftEve2000), completed: true)
+let ftBest = FirstThingChoice(candidate: ReturnCandidate(id: UUID(), dayOffset: 0, hasPeople: true, daysSinceTouched: 1, returnCount: 0, createdAt: ftEve2000), completed: false)
+var ftChoices: [FirstThingChoice] = [ftDone]
+for i in 0..<4 {
+    ftChoices.append(FirstThingChoice(candidate: ReturnCandidate(id: UUID(), dayOffset: nil, hasPeople: false, daysSinceTouched: i + 2, returnCount: 0, createdAt: ftDate(12, 1 + i, 9)), completed: false))
+}
+ftChoices.append(ftBest)
+let ftPicked = FirstThingLogic.suggestions(ftChoices)
+check(ftPicked.count == 3, "first thing: at most 3 suggestions (\(ftPicked.count))")
+check(!ftPicked.contains(ftDone.candidate.id), "first thing: completed tasks are never suggested")
+check(ftPicked.first == ftBest.candidate.id, "first thing: suggestions use the return ranking, best first")
+check(FirstThingLogic.suggestions([]).isEmpty && FirstThingLogic.suggestions([ftDone]).isEmpty, "first thing: nothing open gives no suggestions")
+check(FirstThingLogic.suggestions(ftChoices, max: 1) == [ftBest.candidate.id], "first thing: the limit is honoured")
+
 // Get ready line (GetReadyLogic)
 var grCal = Calendar(identifier: .gregorian)
 grCal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
