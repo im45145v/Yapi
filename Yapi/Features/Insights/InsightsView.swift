@@ -303,6 +303,8 @@ struct InsightsView: View {
     /// Time guesses vs real time, and the weekly review door. Local only.
     private var methodsCards: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.lg) {
+            // Cumulative only: things done and times you came back. Never resets.
+            PetTallyLine(asCard: true)
             TimeEstimationInsightView()
             HStack(spacing: DesignTokens.Spacing.md) {
                 VStack(alignment: .leading, spacing: 2) {

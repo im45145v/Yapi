@@ -34,6 +34,9 @@ final class TaskItem {
     // Pet reactions + positive "you came back" framing
     var markedAsHard: Bool = false
     var returnCount: Int = 0
+    /// Set the first time this task is finished, so the cumulative "things
+    /// done" tally counts it once even if it is reopened and finished again.
+    var countedInDoneTally: Bool = false
 
     // Parsed metadata
     var inferredFolder: String?
@@ -130,10 +133,15 @@ final class TaskItem {
 
     func incrementReturn() {
         returnCount += 1
+        CompanionStore.recordCameBack()
         touch()
     }
 
     func complete() {
+        if !countedInDoneTally {
+            countedInDoneTally = true
+            CompanionStore.recordDone()
+        }
         completed = true
         completedAt = Date()
         // Time estimation practice: how long it really took since his guess.

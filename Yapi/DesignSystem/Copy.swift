@@ -162,6 +162,26 @@ enum Copy {
     static let petWorking = "Working alongside you"
     static let petCheering = "You did it!"
     static let petNapping = "Resting, still here"
+    static let petGreeting = "Oh, you're here. Good to see you."
+    static let petCheerWarm = "You came back to it and finished it. Nice."
+    static let petCheerBig = "That one took real effort. Well done."
+    // Idle: one small thing a day, so the pet feels a little new
+    static let petIdleStretch = "Having a slow stretch"
+    static let petIdleClouds = "Watching the clouds drift by"
+    static let petIdleHum = "Humming something quiet"
+    static let petIdleWhiskers = "Tidying its whiskers"
+    static let petIdleSunPatch = "Found a warm patch of sun"
+    static let petIdleLeaf = "Looking at a leaf it found"
+    static let petIdlePurr = "Purring softly nearby"
+    static let petIdleDust = "Watching a speck of dust float"
+    // Cumulative tally: only grows, never shows anything missed
+    static let petTallyDoneOne = "1 thing done"
+    static let petTallyDoneMany = "%d things done"
+    static let petTallyBackOne = "came back once"
+    static let petTallyBackMany = "came back %d times"
+    static let petTallyJoin = ", "
+    static let petTallyOnlyBackOne = "Came back once"
+    static let petTallyOnlyBackMany = "Came back %d times"
 
     // MARK: - Patterns (usage insights)
     static let insightsTitle = "Patterns"

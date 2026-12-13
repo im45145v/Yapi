@@ -53,6 +53,8 @@ struct MenuBarContentView: View {
         }
         .padding(10)
         .frame(width: 260)
+        // Looking at Yapi: after a nap the pet wakes and says hello once.
+        .onAppear { companion.noteVisit() }
     }
 
     /// First untimed task for today (or captured today), so the menu still
@@ -86,7 +88,7 @@ struct MenuBarContentView: View {
                 if showPet {
                     Text(companion.currentMood.emoji)
                         .font(.system(size: 14))
-                        .help(companion.currentMood.message)
+                        .help(companion.currentMessage)
                 }
             }
 
