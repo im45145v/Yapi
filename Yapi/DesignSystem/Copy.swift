@@ -405,6 +405,10 @@ extension Copy {
     static let timelineDayEmpty = "Nothing on this day. That's allowed."
     static let timelineSameTime = "Same time as the one above"
     static let timelineHabitsHint = "Repeats. Missing a day changes nothing."
+    static let timelineFreeUntil = "Free until %@"
+    static let timelineFreeFromTo = "Free from %@ to %@"
+    static let timelineFreeFrom = "Free from %@"
+    static let timelineTimeLeftLabel = "Time left in this block"
 
     // MARK: - Easy to leave
     static let draftOffer = "Pick up \"%@\"?"
