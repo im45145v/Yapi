@@ -33,8 +33,12 @@ enum ParseMerger {
             out.title = title.prefix(1).uppercased() + title.dropFirst()
         }
 
-        // Folder: model choice unless it said inbox and rules found something.
-        if let mapped = folderName(forKey: draft.folderKey), mapped != FolderSeed.inboxName {
+        // Folder: a folder he made himself, found by his own words, stays: the
+        // model only knows the default folders. Otherwise the model's choice,
+        // unless it said inbox and rules found something.
+        if FolderCatalog.isOwnFolder(rules.inferredFolder) {
+            out.inferredFolder = rules.inferredFolder
+        } else if let mapped = folderName(forKey: draft.folderKey), mapped != FolderSeed.inboxName {
             out.inferredFolder = mapped
         } else if rules.inferredFolder == nil {
             out.inferredFolder = nil // unsure → Inbox
@@ -67,14 +71,9 @@ enum ParseMerger {
         return out
     }
 
+    /// The folder the model's key points to now: follows his renames, and is
+    /// nil for a default folder he removed (rules decide then).
     static func folderName(forKey key: String) -> String? {
-        switch key.lowercased() {
-        case "university": return "University"
-        case "work": return "Work"
-        case "friends": return "Friends"
-        case "relationships": return "Relationships"
-        case "inbox": return FolderSeed.inboxName
-        default: return nil
-        }
+        FolderCatalog.name(forModelKey: key)
     }
 }
