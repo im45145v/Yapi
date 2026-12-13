@@ -53,8 +53,13 @@ struct MenuBarContentView: View {
         }
         .padding(10)
         .frame(width: 260)
-        // Looking at Yapi: after a nap the pet wakes and says hello once.
-        .onAppear { companion.noteVisit() }
+        // Opening the menu bar window is a visit: checks the gap (welcome
+        // back) before recording it, and after a nap the pet wakes and says
+        // hello once. Never opens the main window.
+        .onAppear {
+            appState.noteEngagement()
+            companion.noteVisit()
+        }
     }
 
     /// First untimed task for today (or captured today), so the menu still

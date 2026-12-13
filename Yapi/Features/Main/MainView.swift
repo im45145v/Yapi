@@ -45,7 +45,7 @@ struct MainView: View {
             }
         }
         .onAppear {
-            appState.markAppOpened()
+            appState.noteEngagement()
             companion.noteVisit()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
