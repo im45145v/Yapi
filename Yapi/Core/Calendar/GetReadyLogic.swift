@@ -55,7 +55,8 @@ enum GetReadyLogic {
 
         let lead = TimeInterval(max(0, getReadyMinutes) * 60)
         let readyPoint = event.start.addingTimeInterval(-lead)
-        if now < readyPoint {
+        // No lead time: there is nothing to get ready for, so count to the start.
+        if lead > 0 && now < readyPoint {
             return Anchor(event: event, phase: .getReady(minutes: wholeMinutes(readyPoint.timeIntervalSince(now))), target: readyPoint)
         }
         return Anchor(event: event, phase: .startsSoon(minutes: wholeMinutes(event.start.timeIntervalSince(now))), target: event.start)
