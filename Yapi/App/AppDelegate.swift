@@ -80,6 +80,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // A focus session still open now stopped at the quit, not at the next
+        // launch: recovery credits it only up to here (see FocusSessions).
+        UserDefaults.standard.set(Date(), forKey: FocusSessions.quitAtKey)
         UsageTracker.shared.flush()
         if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
         if let hotKeyHandler { RemoveEventHandler(hotKeyHandler) }
