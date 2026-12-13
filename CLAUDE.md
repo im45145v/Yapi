@@ -32,7 +32,7 @@ or bring something back into view, without adding guilt or a decision?
 - No microphone access unless he presses the mic. Never unlock the Mac.
 - No launchd, no sudo, no `osascript`, no System Events.
 - No streaks, no shame, no counters of what was missed. The pet never decays.
-- UI copy: no em or en dashes, no exclamation marks, no emoji, none of the words listed at the top of `Copy.swift`. CI enforces this with `scripts/copy_lint.py`.
+- UI copy: no em or en dashes, no exclamation marks, no emoji, none of the words listed at the top of `Copy.swift`. CI enforces this with `scripts/copy_lint.py`, which also fails on unused Copy entries and on words passed straight to Text, Button, Label, help or accessibility labels outside `Copy.swift`. Put every user-facing word in `Copy.swift`.
 - Never force-push. Never skip or weaken a check to get green.
 
 ## Layout

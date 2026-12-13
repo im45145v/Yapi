@@ -4,7 +4,10 @@ the tone rules written at the top of that file.
 
 Fails on: em or en dashes, exclamation marks, emoji, and the words the file
 says never to use. Also fails on a Copy entry that no Swift file uses, so dead
-text can't promise features that don't exist. Prints file:line for each problem. Run from the repo root:
+text can't promise features that don't exist. Also fails when a screen passes
+words straight to Text, Button, Label, help or an accessibility label instead of
+going through Copy, since those words would skip every check above.
+Prints file:line for each problem. Run from the repo root:
     python3 scripts/copy_lint.py [path/to/Copy.swift]
 """
 import os
@@ -66,8 +69,43 @@ def unused_entries(path):
     return out
 
 
+UI_CALL_RE = re.compile(
+    r'(?:\bText|\bButton|\bLabel|\bToggle|\bTextField|\bSection|\.help|\.navigationTitle'
+    r'|\.accessibilityLabel|\.accessibilityHint|\.accessibilityValue)\(\s*"((?:[^"\\]|\\.)*)"')
+INTERP_RE = re.compile(r"\\\((?:[^()]|\([^()]*\))*\)")
+
+
+def inline_ui_words(copy_path):
+    """Words written straight into a UI call outside Copy.swift."""
+    out = []
+    copy_abs = os.path.abspath(copy_path)
+    for dirpath, _, files in os.walk("Yapi"):
+        for name in files:
+            path = os.path.join(dirpath, name)
+            if not name.endswith(".swift") or os.path.abspath(path) == copy_abs:
+                continue
+            with open(path, encoding="utf-8") as fh:
+                for number, line in enumerate(fh, start=1):
+                    if line.lstrip().startswith("//"):
+                        continue
+                    for literal in UI_CALL_RE.findall(line):
+                        bare = INTERP_RE.sub("", literal)
+                        # A quote inside an interpolation ends the match early;
+                        # whatever follows an unclosed interpolation is code.
+                        bare = bare.split("\\(", 1)[0]
+                        if re.search(r"[A-Za-z]", bare):
+                            out.append((path, number, "words outside Copy", literal))
+                        for problem in problems_in(bare):
+                            out.append((path, number, problem, literal))
+    return out
+
+
 def main():
     failures = 0
+    if os.path.isdir("Yapi"):
+        for path, number, problem, literal in inline_ui_words(PATH):
+            failures += 1
+            print(f"{path}:{number}: {problem}: \"{literal}\"")
     if os.path.isdir("Yapi"):
         for number, name in unused_entries(PATH):
             failures += 1
