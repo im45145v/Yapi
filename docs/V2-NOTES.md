@@ -758,6 +758,40 @@ What to check on a Mac:
   finished tasks; reopen and finish a task again and the count stays the same.
 - Idle line under the pet changes the next day.
 
+## App cues for When / I'll plans (13 Dec 2026, branch yapi-v2-app-cues)
+
+Written without a Swift toolchain; CI compiles it.
+
+- Research 1.2: cue-based intentions are easier to act on than clock-based
+  ones. A When / I'll plan like "When I open Xcode, I'll write one line" can
+  now fire on its cue instead of staying text.
+- New Settings section "When and I'll plans" with one toggle, "Nudge me when
+  I open the app in my plan", off by default (`yapi.cues.nudgeOnAppOpen`).
+- `Core/Notifications/CueWatcher.swift` listens to NSWorkspace's
+  `didActivateApplicationNotification` only while the toggle is on (started
+  at launch if on, started and stopped with the toggle). When an app comes to
+  the front, it looks at open tasks whose When part names that app and posts
+  one passive notification (no sound): title is the task, body is the I'll
+  step. At most one per app switch, once per task per day (fired list kept in
+  UserDefaults by day), never in the Gentle reminders quiet hours (22 to 8
+  unless changed, applied even with the daily cap off). Only if notifications
+  are already allowed; it never asks. No Accessibility, no AppleScript, no
+  window opens, nothing leaves the Mac. Yapi's own activation is ignored.
+- Pure rules in `Core/Methods/CueMatcher.swift`: "open / start / launch /
+  switch to X" (also "I open X"), filler like "my", "the", "app" dropped, the
+  object cut at words like "after" or "and", whole-word match against running
+  app names (longest full name wins, else a part like "Chrome" for "Google
+  Chrome"). Checked in LogicChecks.
+
+To check on a Mac:
+- In the sandboxed build, the workspace notification still arrives and
+  `localizedName` is filled (log or a breakpoint in `appDidActivate`).
+- The nudge shows as passive: in Notification Center, no banner sound, no
+  focus taken from the app just opened, and the main window stays closed
+  (also when the notification is clicked).
+- Second switch to the same app that day: no second nudge. Toggle off: no
+  nudges, observer removed.
+
 ## Corrections teach the folder guess (13 Dec 2026, branch yapi-v2-folder-learning). NOT Mac-compiled yet
 
 From the research brief (section 7): "Seed the parser with these keywords and
