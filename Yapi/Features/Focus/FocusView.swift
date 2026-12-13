@@ -144,7 +144,7 @@ struct FocusView: View {
             .frame(width: 220, height: 220)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Copy.a11yTimeLeft)
-            .accessibilityValue(Format.spokenMinutes(remaining))
+            .accessibilityValue(remaining > 0 ? Format.spokenMinutes(remaining) : Copy.focusTimeUp)
 
             HStack(spacing: DesignTokens.Spacing.md) {
                 Button(Copy.focusAddFive) {

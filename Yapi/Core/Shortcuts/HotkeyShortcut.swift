@@ -57,6 +57,43 @@ struct HotkeyShortcut: Equatable {
 
     var isValid: Bool { problem == nil }
 
+    // MARK: - Safe as a global shortcut
+
+    /// Keys that type a character: letters, digits and punctuation in the
+    /// main block (ANSI and ISO), plus the keypad's characters.
+    static let characterKeyCodes: Set<UInt32> = Set<UInt32>(0...35)
+        .union(Set<UInt32>(37...47))
+        .union([50, 65, 67, 69, 75, 78, 81, 82, 83, 84, 85, 86, 87, 88, 89, 91, 92])
+
+    /// Keys apps use with ⌘ for editing and moving around text: Return, Tab,
+    /// Delete, Forward Delete, Home, End, Page Up, Page Down, keypad Enter, arrows.
+    static let editingKeyCodes: Set<UInt32> = [36, 48, 51, 117, 115, 119, 116, 121, 76, 123, 124, 125, 126]
+
+    /// True when this pair would take a key away from every app: ⌘ (or ⇧⌘)
+    /// with a letter, digit, punctuation, Tab or an editing key (⌘V, ⌘Q, ⌘W),
+    /// or ⌥ (or ⇧⌥) with a key that types a character (⌥E types an accent).
+    /// Adding ⌃, or ⌥ to ⌘, makes it fine.
+    static func clashesWithTyping(keyCode: UInt32, modifiers: UInt32) -> Bool {
+        let held = modifiers & allModifierBits
+        if held == commandBit || held == commandBit | shiftBit {
+            return characterKeyCodes.contains(keyCode) || editingKeyCodes.contains(keyCode)
+        }
+        if held == optionBit || held == optionBit | shiftBit {
+            return characterKeyCodes.contains(keyCode) || keyCode == spaceKeyCode
+        }
+        return false
+    }
+
+    /// The rule for taking a recorded key press as the new capture shortcut:
+    /// a valid pair that doesn't clash with typing.
+    static func isAcceptable(keyCode: UInt32, modifiers: UInt32) -> Bool {
+        HotkeyShortcut(keyCode: keyCode, modifiers: modifiers).isValid
+            && !clashesWithTyping(keyCode: keyCode, modifiers: modifiers)
+    }
+
+    /// Same rule for this shortcut.
+    var isAcceptable: Bool { Self.isAcceptable(keyCode: keyCode, modifiers: modifiers) }
+
     // MARK: - Modifiers <-> symbols
 
     /// Apple's order for showing modifiers: ⌃ ⌥ ⇧ ⌘.

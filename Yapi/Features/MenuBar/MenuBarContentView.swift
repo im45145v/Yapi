@@ -39,12 +39,12 @@ struct MenuBarContentView: View {
     @AppStorage(FirstThingLogic.taskIDKey) private var firstThingID = ""
     @AppStorage(FirstThingLogic.forDayKey) private var firstThingForDay = ""
     @AppStorage(FirstThingLogic.dismissedKey) private var firstThingDismissed = ""
-    // Read here so the menu shows a changed capture shortcut right away.
-    @AppStorage(HotkeyShortcut.keyCodeKey) private var hotkeyKeyCode = Int(HotkeyShortcut.default.keyCode)
-    @AppStorage(HotkeyShortcut.modifiersKey) private var hotkeyModifiers = Int(HotkeyShortcut.default.modifiers)
+    // The capture shortcut that is registered now (after a fallback it can
+    // differ from the saved one). Refreshed on appear and on every change.
+    @State private var hotkeyDisplay = HotkeyShortcut.default.display
 
-    private var hotkeyDisplay: String {
-        HotkeyShortcut.decode(keyCode: UInt32(exactly: hotkeyKeyCode), modifiers: UInt32(exactly: hotkeyModifiers)).display
+    private static var registeredHotkey: HotkeyShortcut {
+        AppDelegate.shared?.currentHotkey ?? HotkeyShortcut.current
     }
 
     @Query(filter: #Predicate<TaskItem> { !$0.completed && !$0.isResting },
@@ -72,9 +72,13 @@ struct MenuBarContentView: View {
         // back) before recording it, and after a nap the pet wakes and says
         // hello once. Never opens the main window.
         .onAppear {
+            hotkeyDisplay = Self.registeredHotkey.display
             appState.noteEngagement()
             companion.noteVisit()
             FirstThingStore.clearIfStale(context: modelContext)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .yapiHotkeyChanged)) { _ in
+            hotkeyDisplay = Self.registeredHotkey.display
         }
     }
 

@@ -39,13 +39,16 @@ struct CaptureShortcutSettingsRow: View {
 }
 
 /// Records the next key press with ⌘, ⌥ or ⌃ through a local key monitor
-/// (Yapi's own windows only, so no Accessibility permission). Esc cancels.
+/// (Yapi's own windows only, so no Accessibility permission). Esc, or
+/// switching to another app, cancels. Keys other apps type or edit with
+/// (⌘V, ⌥E) are not taken; it keeps listening.
 @MainActor
 final class HotkeyRecorder: ObservableObject {
     @Published private(set) var current: HotkeyShortcut
     @Published private(set) var isRecording = false
     @Published private(set) var message: String?
     private var monitor: Any?
+    private var resignObserver: NSObjectProtocol?
 
     init() {
         current = AppDelegate.shared?.currentHotkey ?? HotkeyShortcut.current
@@ -70,10 +73,17 @@ final class HotkeyRecorder: ObservableObject {
             }
             return consumed ? nil : event
         }
+        // Switching to another app ends recording, so the old shortcut comes back.
+        resignObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.cancel() }
+        }
     }
 
     func cancel() {
         guard isRecording else { return }
+        message = nil
         stopMonitor()
         AppDelegate.shared?.resumeHotkey()
     }
@@ -92,6 +102,11 @@ final class HotkeyRecorder: ObservableObject {
         let shortcut = HotkeyShortcut(keyCode: UInt32(keyCode), modifiers: Self.carbonModifiers(flags))
         // Not a usable shortcut (no ⌘, ⌥ or ⌃): keep listening. The help line says what to hold.
         guard shortcut.isValid else { return true }
+        // ⌘V, ⌘Q, ⌥E and the like would be taken from every app: keep listening.
+        guard shortcut.isAcceptable else {
+            message = Copy.settingsCaptureShortcutTypingKey
+            return true
+        }
         stopMonitor()
         apply(shortcut)
         return true
@@ -112,6 +127,8 @@ final class HotkeyRecorder: ObservableObject {
     private func stopMonitor() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
+        resignObserver = nil
         isRecording = false
     }
 

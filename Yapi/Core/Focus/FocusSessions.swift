@@ -72,6 +72,11 @@ enum FocusSessions {
         let credited = FocusClock.creditedSeconds(start: session.startTime, planned: session.plannedDuration, now: now)
         session.close(creditedSeconds: credited)
         session.endedEarly = credited < session.plannedDuration - 60
+        // Same credit as End then tick: working on it again is coming back.
+        // Raised on the task being ticked (the caller's copy), before the
+        // caller asks the pet for its cheer. Only here or in end(), never
+        // both: once a session has ended there is nothing left to end.
+        task.incrementReturn()
         try? session.modelContext?.save()
         appState.activeFocusSession = nil
         companion.reactToFocusEnd()

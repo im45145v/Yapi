@@ -86,7 +86,8 @@ final class PersistenceController {
     // MARK: - Delete all
 
     /// Deletes every task, person, journal entry (and its audio), focus session
-    /// and usage sample, then puts the default folders back.
+    /// and usage sample, the learned folder words and the pet's tally, then
+    /// puts the default folders back.
     func deleteAllData(from container: ModelContainer) throws {
         let context = ModelContext(container)
         // Object-by-object for models with relationships (batch delete can trip
@@ -106,6 +107,10 @@ final class PersistenceController {
         try context.save()
         JournalStorage.deleteAllAudio()
         FolderLearning.forget() // words learned from task titles go with the tasks
+        // The pet's tally counts these tasks and returns, so it goes too
+        // (an explicit wipe, not decay).
+        CompanionStore.forgetAll()
+        CompanionService.shared.forgetAll()
         try seedDefaultFolders(to: container)
         FolderStore.prepare(container: container)
     }

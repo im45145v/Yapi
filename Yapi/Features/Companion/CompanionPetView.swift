@@ -94,6 +94,9 @@ final class CompanionService: ObservableObject {
     @Published private(set) var messageOverride: String?
     private var resetWork: DispatchWorkItem?
     private var napTimer: Timer?
+    /// The short nap beat before the hello is running. A second visit in that
+    /// beat (menu bar and main window together) leaves it alone.
+    private var greetingPending = false
 
     /// What the pet says right now. While idle it is today's small behaviour,
     /// which changes from day to day.
@@ -138,10 +141,11 @@ final class CompanionService: ObservableObject {
         if presence == .greeting {
             // A short beat curled up, then glad to see you.
             show(.napping, for: nil)
+            greetingPending = true
             let work = DispatchWorkItem { [weak self] in self?.show(.greeting, for: 6) }
             resetWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
-        } else if currentMood == .napping {
+        } else if currentMood == .napping, !greetingPending {
             show(.idle, for: nil)
         }
     }
@@ -164,6 +168,15 @@ final class CompanionService: ObservableObject {
     }
 
     private func markSeen() { CompanionStore.lastSeen = Date() }
+
+    /// After Delete all data: back to calm, with nothing pending.
+    func forgetAll() {
+        resetWork?.cancel()
+        resetWork = nil
+        greetingPending = false
+        currentMood = .idle
+        messageOverride = nil
+    }
 
     // MARK: - Tally
 
@@ -193,6 +206,8 @@ final class CompanionService: ObservableObject {
 
     private func show(_ mood: PetMood, message: String? = nil, for seconds: TimeInterval?) {
         resetWork?.cancel()
+        // Any new mood (the hello itself, or a cheer that cut in) ends the beat.
+        greetingPending = false
         currentMood = mood
         messageOverride = message
         guard let seconds else { return }

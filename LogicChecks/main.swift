@@ -1069,5 +1069,49 @@ check(ftPicked.first == ftBest.candidate.id, "first thing: suggestions use the r
 check(FirstThingLogic.suggestions([]).isEmpty && FirstThingLogic.suggestions([ftDone]).isEmpty, "first thing: nothing open gives no suggestions")
 check(FirstThingLogic.suggestions(ftChoices, max: 1) == [ftBest.candidate.id], "first thing: the limit is honoured")
 
+// Capture shortcut: keys other apps type or edit with are not taken (hk2)
+do {
+    let hk2Cmd = HotkeyShortcut.commandBit
+    let hk2Shift = HotkeyShortcut.shiftBit
+    let hk2Opt = HotkeyShortcut.optionBit
+    let hk2Ctrl = HotkeyShortcut.controlBit
+    // ⌘V, ⌘C, ⌘Q, ⌘W, ⌘ and a digit, ⌘Tab, ⌘Delete, ⌘←, ⇧⌘Z
+    let hk2CmdKeys: [(UInt32, String)] = [(9, "cmd V"), (8, "cmd C"), (12, "cmd Q"), (13, "cmd W"), (18, "cmd 1"),
+                         (48, "cmd Tab"), (51, "cmd Delete"), (36, "cmd Return"), (123, "cmd left")]
+    for (code, name) in hk2CmdKeys {
+        check(!HotkeyShortcut.isAcceptable(keyCode: code, modifiers: hk2Cmd), "hk2: \(name) is not taken")
+        check(HotkeyShortcut.clashesWithTyping(keyCode: code, modifiers: hk2Cmd), "hk2: \(name) clashes with typing")
+    }
+    check(!HotkeyShortcut.isAcceptable(keyCode: 6, modifiers: hk2Cmd | hk2Shift), "hk2: shift cmd Z is not taken")
+    check(!HotkeyShortcut.isAcceptable(keyCode: 43, modifiers: hk2Cmd), "hk2: cmd comma is not taken")
+    // ⌥ alone types a character: ⌥E, ⇧⌥K, ⌥2, ⌥Space.
+    check(!HotkeyShortcut.isAcceptable(keyCode: 14, modifiers: hk2Opt), "hk2: option E is not taken")
+    check(!HotkeyShortcut.isAcceptable(keyCode: 40, modifiers: hk2Opt | hk2Shift), "hk2: shift option K is not taken")
+    check(!HotkeyShortcut.isAcceptable(keyCode: 19, modifiers: hk2Opt), "hk2: option 2 is not taken")
+    check(!HotkeyShortcut.isAcceptable(keyCode: 49, modifiers: hk2Opt), "hk2: option Space is not taken")
+    // Fine: the default, anything with ⌃, ⌥⌘ together, function keys.
+    check(HotkeyShortcut.default.isAcceptable, "hk2: the default is still fine")
+    check(HotkeyShortcut.isAcceptable(keyCode: 40, modifiers: hk2Ctrl | hk2Opt), "hk2: control option K is fine")
+    check(HotkeyShortcut.isAcceptable(keyCode: 9, modifiers: hk2Ctrl | hk2Cmd), "hk2: control cmd V is fine")
+    check(HotkeyShortcut.isAcceptable(keyCode: 40, modifiers: hk2Opt | hk2Cmd), "hk2: option cmd K is fine")
+    check(HotkeyShortcut.isAcceptable(keyCode: 40, modifiers: hk2Ctrl), "hk2: control K is fine")
+    check(HotkeyShortcut.isAcceptable(keyCode: 122, modifiers: hk2Cmd), "hk2: cmd F1 is fine")
+    check(HotkeyShortcut.isAcceptable(keyCode: 122, modifiers: hk2Opt), "hk2: option F1 is fine")
+    check(HotkeyShortcut.isAcceptable(keyCode: 49, modifiers: hk2Cmd | hk2Opt), "hk2: option cmd Space is fine")
+    // The old rules still hold.
+    check(!HotkeyShortcut.isAcceptable(keyCode: 0, modifiers: 0), "hk2: a plain letter is still not taken")
+    check(!HotkeyShortcut.isAcceptable(keyCode: 53, modifiers: hk2Ctrl), "hk2: Esc is still kept for cancelling")
+    check(HotkeyShortcut(keyCode: 9, modifiers: hk2Cmd).isAcceptable == HotkeyShortcut.isAcceptable(keyCode: 9, modifiers: hk2Cmd), "hk2: instance and static rule agree")
+    // Every letter and digit with ⌘ alone is refused.
+    let hk2Letters: [UInt32] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 31, 32, 34, 35, 37, 38, 40, 45, 46]
+    let hk2Digits: [UInt32] = [18, 19, 20, 21, 22, 23, 25, 26, 28, 29]
+    check((hk2Letters + hk2Digits).allSatisfy { !HotkeyShortcut.isAcceptable(keyCode: $0, modifiers: hk2Cmd) }, "hk2: no letter or digit with cmd alone")
+    check((hk2Letters + hk2Digits).allSatisfy { HotkeyShortcut.isAcceptable(keyCode: $0, modifiers: hk2Cmd | hk2Ctrl) }, "hk2: every letter and digit is fine with control and cmd")
+    // The note shown while recording is calm.
+    let hk2Line = Copy.settingsCaptureShortcutTypingKey
+    let hk2Banned = ["lazy", "wasted", "failed", "behind", "overdue", "should", "streak", "unproductive"]
+    check(!hk2Line.isEmpty && !hk2Line.contains("—") && !hk2Line.contains("–") && !hk2Line.contains("!") && !hk2Banned.contains { hk2Line.lowercased().contains($0) }, "hk2: the typing note is calm")
+}
+
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
