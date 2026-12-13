@@ -183,6 +183,7 @@ struct FocusView: View {
                 HStack(spacing: DesignTokens.Spacing.md) {
                     Button(Copy.focusMarkDone) {
                         task.complete()
+                        NotificationService.shared.cancelReminders(for: task)
                         try? modelContext.save()
                         companion.reactToTaskCompletion(task)
                         summary = nil

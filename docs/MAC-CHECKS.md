@@ -89,6 +89,7 @@ Bundle id: `com.yapi.Yapi`.
 - [ ] A timed task in a folder from your list: no folder chip on its row, the colour bar shows the folder and hovering the bar names it. Remove that folder in Settings: the chip comes back on the row. (#28)
 - [ ] A task with a stated length ("write 30 min at 4pm") and a "Guess how long" guess: the row shows "30m" by the time and no "Guessed N min" line. List still shows the guess. (#28)
 - [ ] VoiceOver, Today: section titles and the Now line are read as headings; the current block's time left is read once, by its bar. (#28)
+- [ ] Set a reminder on an untimed task, tick its pebble under Any time today: the reminder does not fire. Same with Mark done on the focus summary. (#29)
 
 ## 6. Focus and timers
 

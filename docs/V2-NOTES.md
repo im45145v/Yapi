@@ -1480,3 +1480,8 @@ reminders (it never did).
 
 Check on a Mac: see "5. Day and timeline" in `docs/MAC-CHECKS.md`, the lines
 marked #28.
+
+## Every tick cancels its reminders (13 Dec 2026, branch yapi-v2-tick-reminders)
+
+- The pebble tick in Today (Any time, Someday, From earlier days) now uses the shared `TimelineTaskRow.complete`, so it cancels the task's reminders like the river and the welcome back card.
+- Mark done on the focus summary also cancels reminders. Before, a reminder could still fire for a task ticked in those two places.
