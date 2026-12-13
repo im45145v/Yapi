@@ -308,6 +308,11 @@ enum Copy {
     static let journalCopyText = "Copy text"
     static let journalShowAudio = "Show audio in Finder"
     static let journalDelete = "Delete note"
+    static let journalThoughtChecks = "Thought checks"
+    static let journalThoughtWorry = "The worry"
+    static let journalThoughtKinder = "A kinder version"
+    static let journalThoughtStep = "Smallest step"
+    static let journalThoughtDelete = "Delete thought check"
     static let journalMicProblem = "Couldn't reach the microphone. Check System Settings → Privacy → Microphone."
 
     // MARK: - Reminders
