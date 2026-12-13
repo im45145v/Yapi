@@ -106,6 +106,7 @@ final class PersistenceController {
         try context.save()
         JournalStorage.deleteAllAudio()
         try seedDefaultFolders(to: container)
+        FolderStore.prepare(container: container)
     }
 
     // MARK: - Seed

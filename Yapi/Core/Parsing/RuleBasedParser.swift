@@ -8,10 +8,12 @@ final class RuleBasedParser: TaskParser {
     var isAvailable: Bool { true }
     var parserName: String { "Quick rules" }
 
-    private let folders: [FolderSeed]
+    /// Fixed folders (checks), or nil to use his folders as they are now.
+    private let fixedFolders: [FolderSeed]?
+    private var folders: [FolderSeed] { fixedFolders ?? FolderCatalog.current }
 
-    init(folders: [FolderSeed] = FolderSeed.all) {
-        self.folders = folders
+    init(folders: [FolderSeed]? = nil) {
+        self.fixedFolders = folders
     }
 
     func parse(_ input: String) async throws -> ParsedTaskData {
