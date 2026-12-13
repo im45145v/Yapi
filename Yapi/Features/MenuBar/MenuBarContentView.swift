@@ -12,6 +12,7 @@ struct MenuBarLabel: View {
         Image(systemName: "circle.hexagongrid")
             .symbolRenderingMode(.hierarchical)
             .help(Copy.appName)
+            .accessibilityLabel(Copy.appName)
             .onReceive(NotificationCenter.default.publisher(for: .yapiOpenMain)) { note in
                 AppDelegate.shared?.noteMainWindowRequested()
                 if let section = note.object as? MainSection {
@@ -103,6 +104,7 @@ struct MenuBarContentView: View {
                     Text(companion.currentMood.emoji)
                         .font(.system(size: 14))
                         .help(companion.currentMessage)
+                        .accessibilityLabel(companion.currentMessage)
                 }
             }
 
@@ -231,6 +233,8 @@ struct MenuBarContentView: View {
                 } else if let start = task.scheduledTime {
                     Text(isNow ? String(format: Copy.menuBarLeft, Format.minutes((task.endTime ?? start).timeIntervalSince(now)))
                                : Format.relative(to: start, now: now))
+                        .accessibilityLabel(isNow ? String(format: Copy.menuBarLeft, Format.spokenMinutes((task.endTime ?? start).timeIntervalSince(now)))
+                                                  : Format.relative(to: start, now: now))
                         .font(DesignTokens.Typography.caption)
                         .foregroundStyle(DesignTokens.Colors.textSecondary)
                         .lineLimit(1)
@@ -240,6 +244,10 @@ struct MenuBarContentView: View {
             .contentShape(Rectangle())
             .onHover { inside in hoveredAnchor = inside ? task.id : (hoveredAnchor == task.id ? nil : hoveredAnchor) }
             .help(task.rawInput.isEmpty ? task.title : String(format: Copy.taskYouSaid, task.rawInput))
+            .accessibilityElement(children: .combine)
+            .accessibilityAction(named: Copy.menuBarDone) { complete(task) }
+            .accessibilityAction(named: Copy.menuBarSnooze15) { snooze(task) { $0.snooze(minutes: 15) } }
+            .accessibilityAction(named: Copy.menuBarSnoozeTomorrow) { snooze(task) { $0.moveToTomorrow() } }
             if isNow, let start = task.scheduledTime, let end = task.endTime {
                 // Time made visible: how much of this block is left.
                 let total = max(end.timeIntervalSince(start), 1)
@@ -248,6 +256,9 @@ struct MenuBarContentView: View {
                     .progressViewStyle(.linear)
                     .controlSize(.mini)
                     .tint(DesignTokens.Colors.accent)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Copy.a11yTimeLeft)
+                    .accessibilityValue(Format.spokenMinutes(end.timeIntervalSince(now)))
             }
         }
     }
@@ -431,6 +442,7 @@ struct MenuBarContentView: View {
                 Image(systemName: "repeat")
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(DesignTokens.Colors.success)
+                    .accessibilityLabel(Copy.a11yHabit)
                 if let nextHabit {
                     Text(nextHabit.title)
                         .font(DesignTokens.Typography.caption)
@@ -455,6 +467,7 @@ struct MenuBarContentView: View {
                     }
                     .buttonStyle(.plain)
                     .help(Copy.habitMarkDone)
+                    .accessibilityLabel(Copy.habitMarkDone)
                 }
             }
             .padding(.horizontal, 8)
@@ -498,6 +511,7 @@ private struct MenuRow: View {
                     .font(.system(size: 12))
                     .frame(width: 16)
                     .foregroundStyle(DesignTokens.Colors.accent)
+                    .accessibilityHidden(true)
                 Text(title)
                     .foregroundStyle(DesignTokens.Colors.textPrimary)
                 Spacer()
@@ -531,6 +545,7 @@ private struct SectionDoor: View {
                 Image(systemName: icon)
                     .font(.system(size: 12))
                     .foregroundStyle(DesignTokens.Colors.accent)
+                    .accessibilityHidden(true)
                 Text(title)
                     .font(.system(size: 10, design: .rounded))
                     .foregroundStyle(DesignTokens.Colors.textSecondary)

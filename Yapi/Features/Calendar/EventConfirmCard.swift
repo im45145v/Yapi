@@ -28,6 +28,7 @@ struct EventConfirmCard: View {
                 Image(systemName: "calendar.badge.plus")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(DesignTokens.Colors.accent)
+                    .accessibilityHidden(true)
                 Text(Copy.eventCardTitle)
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .foregroundStyle(DesignTokens.Colors.textSecondary)
@@ -40,6 +41,7 @@ struct EventConfirmCard: View {
                     }
                     .buttonStyle(.plain)
                     .help(Copy.eventCardNotNow)
+                    .accessibilityLabel(Copy.eventCardNotNow)
                 }
             }
 
@@ -52,12 +54,14 @@ struct EventConfirmCard: View {
                 DatePicker("", selection: $proposal.start, displayedComponents: [.date, .hourAndMinute])
                     .labelsHidden()
                     .datePickerStyle(.field)
+                    .accessibilityLabel(Copy.a11yEventStart)
                     .disabled(phase != .editing)
                 Picker("", selection: $proposal.durationMinutes) {
                     ForEach(lengthOptions, id: \.self) { m in Text(Format.minutes(TimeInterval(m * 60))).tag(m) }
                 }
                 .labelsHidden()
                 .frame(width: 84)
+                .accessibilityLabel(Copy.a11yEventLength)
                 .disabled(phase != .editing)
                 Spacer(minLength: 0)
             }
@@ -127,6 +131,7 @@ struct EventConfirmCard: View {
         case .added(let link):
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(DesignTokens.Colors.success)
+                    .accessibilityHidden(true)
                 Text(Copy.eventCardAdded)
                     .font(.system(size: 11.5))
                 if let link, let url = URL(string: link) {

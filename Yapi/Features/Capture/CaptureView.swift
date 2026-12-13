@@ -247,7 +247,7 @@ struct CaptureView: View {
                 ZStack {
                     Circle()
                         .fill(DesignTokens.Colors.recording.opacity(0.18))
-                        .scaleEffect(1 + CGFloat(speech.level) * 0.35)
+                        .scaleEffect(DesignTokens.Animation.reduceMotion ? 1 : 1 + CGFloat(speech.level) * 0.35)
                         .animation(DesignTokens.Animation.reduceMotion ? nil : .easeOut(duration: 0.12), value: speech.level)
                     Image(systemName: "waveform")
                         .font(.system(size: 12, weight: .semibold))
@@ -263,6 +263,7 @@ struct CaptureView: View {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 17))
                 .foregroundStyle(DesignTokens.Colors.success)
+                .accessibilityLabel(Copy.captureSaved)
         case .typing:
             Button(action: { beginListening() }) {
                 Image(systemName: "mic")
@@ -287,6 +288,7 @@ struct CaptureView: View {
             Image(systemName: parser.status.isAvailable ? "sparkles" : "bolt")
                 .font(.system(size: 11))
                 .foregroundStyle(DesignTokens.Colors.textTertiary)
+                .accessibilityHidden(true)
         case .listening where liveCount > 1:
             countBadge(liveCount)
         case .typing where previews.count > 1:
@@ -381,6 +383,7 @@ struct CaptureView: View {
                     .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(DesignTokens.Colors.success)
                     .frame(width: 6, height: 6)
+                    .accessibilityLabel(Copy.a11yHabit)
             } else {
                 Circle()
                     .fill(DesignTokens.Colors.folder(folder))
@@ -436,6 +439,7 @@ struct CaptureView: View {
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(dim ? DesignTokens.Colors.textTertiary : DesignTokens.Colors.success)
                 .frame(width: 12)
+                .accessibilityHidden(true)
             Text(text)
                 .font(.system(size: 12.5, design: .rounded))
                 .foregroundStyle(dim ? DesignTokens.Colors.textSecondary : DesignTokens.Colors.textPrimary)
@@ -465,6 +469,7 @@ struct CaptureView: View {
             Image(systemName: "arrow.uturn.left")
                 .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(DesignTokens.Colors.textTertiary)
+                .accessibilityHidden(true)
             Text(String(format: Copy.draftOffer, text))
                 .font(.system(size: 11.5, design: .rounded))
                 .foregroundStyle(DesignTokens.Colors.textSecondary)
@@ -552,6 +557,7 @@ struct CaptureView: View {
             Image(systemName: "arrow.right")
                 .font(.system(size: 9))
                 .foregroundStyle(DesignTokens.Colors.textTertiary)
+                .accessibilityHidden(true)
             TextField(Copy.captureSpellPlaceholder, text: $spellText)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12, design: .rounded))

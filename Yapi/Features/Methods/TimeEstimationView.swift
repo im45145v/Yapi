@@ -79,6 +79,7 @@ struct EstimateEntryView: View {
             HStack {
                 Button(Copy.cancel) { dismiss() }
                     .buttonStyle(SoftButtonStyle())
+                    .keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(Copy.estimateSave) {
                     task.estimatedMinutes = minutes
@@ -89,6 +90,7 @@ struct EstimateEntryView: View {
                     dismiss()
                 }
                 .buttonStyle(PrimaryButtonStyle())
+                .keyboardShortcut(.defaultAction)
             }
         }
         .padding(DesignTokens.Spacing.lg)

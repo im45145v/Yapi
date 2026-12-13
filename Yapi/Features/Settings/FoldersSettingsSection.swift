@@ -73,6 +73,7 @@ struct FoldersSettingsSection: View {
             Image(systemName: folder.iconName)
                 .foregroundStyle(Color(hex: folder.colorHex))
                 .frame(width: 18)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(folder.name)
                 Text(folder.isInbox ? Copy.foldersInboxNote : FolderRules.keywordCountText(folder.keywords.count))
@@ -90,6 +91,7 @@ struct FoldersSettingsSection: View {
                 .foregroundStyle(DesignTokens.Colors.textSecondary)
                 .disabled(position == 0)
                 .help(Copy.foldersMoveUp)
+                .accessibilityLabel(Copy.foldersMoveUp)
                 Button {
                     move(folder, by: 1)
                 } label: {
@@ -99,6 +101,7 @@ struct FoldersSettingsSection: View {
                 .foregroundStyle(DesignTokens.Colors.textSecondary)
                 .disabled(position == movable.count - 1)
                 .help(Copy.foldersMoveDown)
+                .accessibilityLabel(Copy.foldersMoveDown)
             }
             Button(Copy.foldersEdit) { editing = .edit(folder) }
         }
@@ -224,6 +227,8 @@ struct FolderEditorSheet: View {
                                 )
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(String(format: Copy.a11yColourNumber, (FolderRules.palette.firstIndex(of: hex) ?? 0) + 1))
+                        .accessibilityAddTraits(hex == colorHex ? AccessibilityTraits.isSelected : [])
                     }
                 }
                 .padding(.vertical, 3)
@@ -244,6 +249,7 @@ struct FolderEditorSheet: View {
                                 )
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(icon == iconName ? AccessibilityTraits.isSelected : [])
                     }
                 }
             }
