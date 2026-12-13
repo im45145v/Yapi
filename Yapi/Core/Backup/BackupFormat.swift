@@ -188,6 +188,7 @@ struct YapiBackup: Codable, Equatable {
         init?(any: Any) {
             if let v = any as? String { self = .string(v); return }
             if let v = any as? [String] { self = .strings(v); return }
+            #if canImport(Darwin)
             if let n = any as? NSNumber {
                 if CFGetTypeID(n) == CFBooleanGetTypeID() {
                     self = .bool(n.boolValue)
@@ -198,6 +199,13 @@ struct YapiBackup: Codable, Equatable {
                 }
                 return
             }
+            #else
+            // Linux (LogicChecks only): no CoreFoundation type checks, so go
+            // by the Swift type. UserDefaults is never read here.
+            if let v = any as? Bool { self = .bool(v); return }
+            if let v = any as? Int { self = .int(v); return }
+            if let v = any as? Double { self = .double(v); return }
+            #endif
             return nil
         }
 
